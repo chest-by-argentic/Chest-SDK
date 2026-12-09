@@ -74,6 +74,29 @@ export async function put(name: string, data: Uint8Array | string, type?: string
   return object(await json(response));
 }
 
+// FileStream is a file opened for streaming so large objects (up to 512 MiB)
+// do not have to be buffered whole in memory.
+export type FileStream = { stream: ReadableStream<Uint8Array>; type: string; size?: number };
+
+// getStream opens a file for streaming; null when the tool has none of that name.
+export async function getStream(name: string): Promise<FileStream | null> {
+  checkName(name);
+  const response = await ask("GET", "/files/" + name);
+  if (response.status === 404) {
+    await response.body?.cancel();
+    return null;
+  }
+  if (response.status !== 200) throw await refusal(response);
+  if (!response.body) throw new Unavailable();
+  const len = response.headers.get("content-length");
+  const parsed = len !== null && /^\d+$/u.test(len) ? Number(len) : undefined;
+  return {
+    stream: response.body,
+    type: response.headers.get("content-type") ?? "application/octet-stream",
+    ...(parsed !== undefined && Number.isSafeInteger(parsed) ? { size: parsed } : {}),
+  };
+}
+
 // get reads a file; null when the tool has none of that name.
 export async function get(name: string): Promise<FileData | null> {
   checkName(name);

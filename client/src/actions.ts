@@ -104,14 +104,36 @@ export function answer(said: string, data?: unknown): string {
   return body;
 }
 
+const seenActions = new Map<string, number>();
+const actionReplayTTL = 5 * 60 * 1000;
+const maxSeenActions = 4096;
+
+function recordAction(id: string): boolean {
+  const now = Date.now();
+  if (seenActions.size >= maxSeenActions) {
+    for (const [k, exp] of seenActions) {
+      if (exp <= now) seenActions.delete(k);
+    }
+    if (seenActions.size >= maxSeenActions) {
+      const oldest = seenActions.keys().next().value;
+      if (oldest !== undefined) seenActions.delete(oldest);
+    }
+  }
+  const existing = seenActions.get(id);
+  if (existing !== undefined && existing > now) return false;
+  seenActions.set(id, now + actionReplayTTL);
+  return true;
+}
+
 // handle reads one call and runs the handler of its action: the status and
-// the body to answer the Chest. 401 for a call that is not the Chest's;
-// 404 for an action without a handler; 200 and { said, data? } once the
-// handler answered; 400 { error: "invalid_input" } or 403 { error:
-// "refused" } when it threw Refused. Any other error is thrown: answer 500.
+// the body to answer the Chest. 401 for a call that is not the Chest's or
+// for a replayed call id; 404 for an action without a handler; 200 and
+// { said, data? } once the handler answered; 400 { error: "invalid_input" }
+// or 403 { error: "refused" } when it threw Refused. Any other error is
+// thrown: answer 500.
 export async function handle(request: IncomingMessage | Request, handlers: Handlers): Promise<{ status: number; body: string }> {
   const call = await read(request);
-  if (!call) return { status: 401, body: JSON.stringify({ error: "unauthorized" }) };
+  if (!call || !recordAction(call.id)) return { status: 401, body: JSON.stringify({ error: "unauthorized" }) };
   const handler = Object.hasOwn(handlers, call.name) ? handlers[call.name] : undefined;
   if (!handler) return { status: 404, body: JSON.stringify({ error: "not_found" }) };
   try {
