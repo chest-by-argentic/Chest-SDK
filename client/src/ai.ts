@@ -40,8 +40,10 @@ import { memberIdPattern } from "./member.js";
 
 // The names a tool gives models: the owner maps each to a provider's model.
 export type Alias = "default" | "fast" | "smart" | "embedding";
-// The providers a Chest connects.
-export type Provider = "openrouter";
+// The providers a Chest connects (open-ended slug so new providers such as
+// mistral, anthropic, openai or sovereign local models never break existing apps).
+export type Provider = "openrouter" | (string & {});
+const providerPattern = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 
 // A message of a conversation, in the OpenAI Chat Completions shape: content
 // is text, or parts (text, images) passed as they are; an assistant's message
@@ -113,7 +115,6 @@ export type AiModel = { alias: Alias; model: string; provider: Provider; input: 
 export type AiUsage = { month: string; spent: number; cap: number; resetsAt: Date };
 
 const aliases: readonly string[] = ["default", "fast", "smart", "embedding"];
-const providers: readonly string[] = ["openrouter"];
 const reasons: readonly string[] = ["no_connector", "provider_key_invalid", "provider_unavailable"];
 // The bounds of the Chest's gateway, and of what the SDK reads of it.
 const maxBody = 10 << 20, maxAnswer = 16 << 20, maxLine = 1 << 20, maxOutput = 128000, maxInputs = 256;
@@ -358,7 +359,7 @@ export async function models(): Promise<AiModel[]> {
   const seen: string[] = [];
   return list.map((value: unknown): AiModel => {
     const m = record(value), alias = m?.["alias"], model = m?.["model"], provider = m?.["provider"], input = m?.["input"], output = m?.["output"];
-    if (typeof alias !== "string" || !aliases.includes(alias) || aliases.indexOf(alias) <= aliases.indexOf(seen.at(-1) ?? "") || typeof model !== "string" || model.length < 1 || model.length > 200 || typeof provider !== "string" || !providers.includes(provider) || !amount(input) || !amount(output)) throw new Unavailable();
+    if (typeof alias !== "string" || !aliases.includes(alias) || aliases.indexOf(alias) <= aliases.indexOf(seen.at(-1) ?? "") || typeof model !== "string" || model.length < 1 || model.length > 200 || typeof provider !== "string" || !providerPattern.test(provider) || !amount(input) || !amount(output)) throw new Unavailable();
     seen.push(alias);
     return { alias: alias as Alias, model, provider: provider as Provider, input, output };
   });
