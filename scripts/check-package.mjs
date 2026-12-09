@@ -24,7 +24,7 @@ const expected = {
   chest: ["chest"],
   database: ["databaseUrl"],
   sealed: ["isSealed", "open", "openMany", "seal", "sealMany"],
-  files: ["delete", "get", "list", "move", "put", "stat", "uploadUrl", "url"],
+  files: ["delete", "get", "getStream", "list", "move", "put", "stat", "uploadUrl", "url"],
   folders: ["files", "get", "list", "put", "remove", "uploadUrl", "url"],
   members: ["forget", "get", "groups", "list", "lookup"],
   notifications: ["badge", "broadcast", "notify", "withdraw"],
