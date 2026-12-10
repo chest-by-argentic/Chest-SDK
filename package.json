@@ -52,6 +52,10 @@
       "types": "./dist/src/member.d.ts",
       "default": "./dist/src/member.js"
     },
+    "./visitors": {
+      "types": "./dist/src/visitors.d.ts",
+      "default": "./dist/src/visitors.js"
+    },
     "./chest": {
       "types": "./dist/src/chest.d.ts",
       "default": "./dist/src/chest.js"
