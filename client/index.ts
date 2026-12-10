@@ -10,6 +10,7 @@
 // @argentic/chest-sdk/testing in a tool's tests only: neither is here.
 export * from "./src/errors.js";
 export * from "./src/member.js";
+export * from "./src/visitors.js";
 export * from "./src/chest.js";
 export * from "./src/database.js";
 export * as sealed from "./src/sealed.js";

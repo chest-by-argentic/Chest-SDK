@@ -2,6 +2,7 @@
 
 from .chest import Chest, ChestError, chest
 from .member import Member, read_member
+from .visitors import Visitor, read_visitor
 from .api import ChestApi, ActionGuard
 
-__all__ = ["Chest", "ChestError", "chest", "Member", "read_member", "ChestApi", "ActionGuard"]
+__all__ = ["Chest", "ChestError", "chest", "Member", "read_member", "Visitor", "read_visitor", "ChestApi", "ActionGuard"]
