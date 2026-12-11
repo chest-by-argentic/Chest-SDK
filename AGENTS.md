@@ -6,7 +6,7 @@ is the short path and the mistakes to avoid.
 
 ## What it is
 
-A Chest server tool (tool contract 0.7) is an ordinary web server that runs in
+A Chest server tool (tool contract 0.8) is an ordinary web server that runs in
 a container without network, started by its Chest. The SDK gives it, all
 server-side:
 
@@ -44,7 +44,7 @@ Node 22 or later, ESM only, no runtime dependency. TypeScript projects need
 ```jsonc
 // chest.json (repository root): every key and its rule in contract/README.md
 {
-  "chest": "0.7",
+  "chest": "0.8",
   "name": "tasks",
   "capabilities": ["database", "files"],
   "build": { "runtime": "node", "install": "npm ci", "command": "npm run build", "start": "npm start", "port": 3000 }
@@ -579,6 +579,24 @@ events (`folders.file.added`, `folders.file.removed`) come to
 | `AiUnavailable` with `no_connector` | The owner has not connected OpenRouter: a Chest setting, not a bug of the tool. |
 | `AiCapReached` right after a deploy | The month's cap is spent, or `maxTokens` makes the worst case exceed what is left. |
 | Build fails in the browser bundle | The SDK was imported from client code. |
+
+## A tool written in Python
+
+`"build": {"runtime": "python", "install": "pip install -r requirements.txt",
+"start": "python -m <module>", "port": …}` (contract 0.8): the Chest builds
+the tool on Python, from wheels only, each named with its SHA-256 in
+`requirements.txt` — the tool's lock (`pip-compile --generate-hashes`, or
+`uv pip compile --generate-hashes`). The client is `chest_sdk`
+([`python/README.md`](python/README.md)), vendored as a wheel:
+`python3 python/pack.py <tool>/vendor`, then one line of `requirements.txt`,
+`vendor/chest_sdk-<version>-py3-none-any.whl --hash=sha256:<digest>`.
+
+Everything this guide says holds, with Python's names: `member(request)`
+(`chest_sdk.member`) returns `None` for anyone the Chest did not assert;
+`events.handle`, `schedules.handle` and `actions.handle` take the headers and
+the body's bytes exactly as received; ids are what the tool stores. The
+Python client does not cover files, folders, sealed values, AI nor realtime
+yet.
 
 ## Contributing to this package
 

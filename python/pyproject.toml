@@ -1,0 +1,12 @@
+# The Python client of the Chest SDK. Its wheel is packed by pack.py, with
+# Python alone: `pip install .` here, or `python3 pack.py <directory>`.
+# Name, version and metadata are pack.py's (the version is the SDK's, in
+# ../package.json).
+[build-system]
+requires = []
+build-backend = "pack"
+backend-path = ["."]
+
+[tool.mypy]
+strict = true
+files = ["chest_sdk", "tests", "pack.py"]

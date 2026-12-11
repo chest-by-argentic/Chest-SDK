@@ -1,6 +1,6 @@
 # Chest SDK
 
-`@argentic/chest-sdk` is what a server tool (tool contract 0.7) embeds to talk
+`@argentic/chest-sdk` is what a server tool (tool contract 0.8) embeds to talk
 with its Chest: the member the Chest asserts on a request, the Chest itself
 (its organization, time zone and language, and where the tool is
 reached), the other members who have the tool, the address of the tool's own
@@ -131,7 +131,7 @@ the archive it is given, and needs no network and no Chest. Details:
 [`contract/README.md`](contract/README.md#check-a-repository).
 
 `chest.json` names the version of the contract the tool is written for,
-`"chest": "0.7"` — the MAJOR.MINOR of this SDK. A Chest older than that
+`"chest": "0.8"` — the MAJOR.MINOR of this SDK. A Chest older than that
 refuses the tool with “This tool needs a newer version of your Chest”;
 up to its own version, a key it does not know is refused, never ignored.
 
@@ -1492,10 +1492,14 @@ await chest.close();
 
 The package version is `version` in `package.json` (semver), published by a
 tag `vX.Y.Z` (see `PUBLISHING.md`). Its MAJOR.MINOR is the version of the
-tool contract it is written for (`"chest"` in `chest.json`): 0.7.x for the
-contract 0.7. A new contract version is a new MINOR of the SDK; between two
+tool contract it is written for (`"chest"` in `chest.json`): 0.8.x for the
+contract 0.8. A new contract version is a new MINOR of the SDK; between two
 contracts, a PATCH carries the fixes and what a tool gains without a newer
 Chest.
+
+0.8.0 after 0.7.1: the contract 0.8 — a tool may be built on Python
+(`"runtime": "python"`, its `requirements.txt` a lock) —, and the Python
+client `chest_sdk` for it (see “Python” below).
 
 0.7.1 after 0.7.0: `files.getStream` (a large file as a stream);
 `actions.handle` answers a call once and takes `{seen}` (a replay gets 409
@@ -1503,6 +1507,15 @@ Chest.
 `ai` is open — any slug, where it was `"openrouter"` alone: a `switch` that
 listed every provider needs a default —, and `models()` reads a provider
 it does not know instead of throwing `Unavailable`.
+
+## Python
+
+A tool written in Python (`"runtime": "python"`, contract 0.8) embeds
+`chest_sdk`, in [`python/`](python/README.md): the same contract — member,
+chest, database, members, notifications, events, schedules, actions,
+errors, testing — with the standard library alone, vendored into the tool
+as a hashed wheel. It is released with this package, under the same
+version.
 
 ## What this repository is not
 
@@ -1545,6 +1558,11 @@ it alone.
 The package stays dependency-free (`node:*` only) and reaches nothing but the
 Chest's API on `127.0.0.1`. `AGENTS.md` is a usage guide for AI agents
 building a tool with this package.
+
+`python/` is the Python client (`python/README.md` says how it is tested,
+typed and packed); its tests read the Chest-signed vectors from
+`client/test`, so a vector regenerated for one client is regenerated for
+both.
 
 ## Licence
 
