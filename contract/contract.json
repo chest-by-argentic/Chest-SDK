@@ -82,7 +82,7 @@
       },
       {
         "key": "capabilities",
-        "rule": "What the tool uses of its Chest, each at most once, each approved as a permission: database (its own PostgreSQL), sealed (values it seals, which only its members open through it; every version of the tool then waits for the owner or an admin), files (its private files), members (who has the tool), members.email (their addresses; with members), members.groups (every group of the Chest, and which of those members are in each; with members), notifications (badges and inbox items), ai (AI models through the Chest; with the key ai), folders (the folders of Files, the company's storage, that the owner or an admin gives the tool after it is installed; with the key folders), realtime (live updates to its members' open pages; its channels in the key realtime).",
+        "rule": "What the tool uses of its Chest, each at most once, each approved as a permission: database (its own PostgreSQL), sealed (values it seals, which only its members open through it; every version of the tool then waits for the owner or an admin), files (its private files), members (who has the tool), members.email (their addresses; with members), members.groups (every group of the Chest, and which of those members are in each; with members), notifications (badges and inbox items), ai (AI models through the Chest; with the key ai), folders (the folders of Files, the company's storage, that the owner or an admin gives the tool after it is installed; with the key folders), mail (mail to people outside the Chest, sent through the mail provider the owner connected; with the key mail), payments (payments taken on the Stripe account the owner connected; with the key payments), realtime (live updates to its members' open pages; its channels in the key realtime).",
         "example": [
           "database",
           "sealed",
@@ -93,6 +93,8 @@
           "notifications",
           "ai",
           "folders",
+          "mail",
+          "payments",
           "realtime"
         ]
       },
@@ -121,6 +123,20 @@
         "example": {
           "purpose": "Keeps receipts with their expenses",
           "level": "edit"
+        }
+      },
+      {
+        "key": "mail",
+        "rule": "Required with the capability mail: \"purpose\", what the tool sends mail for, 1 to 120 printable characters. The tool asks its Chest to send one mail to one address outside the Chest — never a member's: a member is told by a notification —, in plain text, with at most one link, to its own public part, and one attachment (a calendar entry or a PDF); the Chest sends it through the mail provider the owner connected in Settings, from the company's address, replies going to the company's. The tool never sees the provider's key; without a connector the call answers no_connector.",
+        "example": {
+          "purpose": "Sends a booking's confirmation to the visitor who made it"
+        }
+      },
+      {
+        "key": "payments",
+        "rule": "Required with the capability payments: \"purpose\", what the tool takes payments for, 1 to 120 printable characters. The tool asks its Chest for a Stripe Checkout page (a payment or a subscription) and for the page where a customer manages their subscription, on the Stripe account the owner connected in Settings; what Stripe then says of them reaches the tool as events of its Chest (payments.*), verified by the Chest and told only to the tool that made the payment. The tool never sees the account's key; without a connector the call answers no_connector.",
+        "example": {
+          "purpose": "Takes the payment of a booking"
         }
       },
       {
@@ -163,7 +179,7 @@
       },
       {
         "key": "emits",
-        "rule": "The events the tool tells the other tools of the Chest, by type: two to four dotted words of lowercase letters, digits and dashes (64 characters at most; never member.*, access.* nor folders.*), each {\"description\", \"data\"} — what happened in a sentence of 1 to 80 printable characters, and every field its data carries with its kind: id, text, number, boolean, time, date, member, members, ? after the kind for an optional field (camelCase names; {} for none). Data with any other field is refused, 16 KiB at most. Each type approved as a permission, with the tools it reaches; a type's data only grows from one version to the next: a field is never removed, retyped nor made optional — a new shape is a new type.",
+        "rule": "The events the tool tells the other tools of the Chest, by type: two to four dotted words of lowercase letters, digits and dashes (64 characters at most; never member.*, access.*, folders.* nor payments.*), each {\"description\", \"data\"} — what happened in a sentence of 1 to 80 printable characters, and every field its data carries with its kind: id, text, number, boolean, time, date, member, members, ? after the kind for an optional field (camelCase names; {} for none). Data with any other field is refused, 16 KiB at most. Each type approved as a permission, with the tools it reaches; a type's data only grows from one version to the next: a field is never removed, retyped nor made optional — a new shape is a new type.",
         "example": {
           "task.done": {
             "description": "A task is done",
