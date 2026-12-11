@@ -40,9 +40,12 @@ import { memberIdPattern } from "./member.js";
 
 // The names a tool gives models: the owner maps each to a provider's model.
 export type Alias = "default" | "fast" | "smart" | "embedding";
-// The providers a Chest connects (open-ended slug so new providers such as
-// mistral, anthropic, openai or sovereign local models never break existing apps).
+// The provider of a model, by its slug: "openrouter" today. The type is
+// open — any slug — so that a Chest that connects another provider breaks
+// no tool: compare it, never switch over it as a closed list.
 export type Provider = "openrouter" | (string & {});
+// The grammar of a provider's slug: lowercase letters, digits and dashes,
+// 63 characters at most.
 const providerPattern = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 
 // A message of a conversation, in the OpenAI Chat Completions shape: content

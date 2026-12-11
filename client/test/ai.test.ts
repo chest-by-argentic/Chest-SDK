@@ -273,7 +273,12 @@ test("models and usage read the tool's aliases and its month", async () => {
   reply = response => json(response, 200, { models: list });
   assert.deepEqual(await ai.models(), list);
   assert.deepEqual(seen.map(s => [s.method, s.url]), [["GET", "/ai/models"]]);
-  for (const value of [{ models: [...list].reverse() }, { models: [{ ...list[0], provider: "INVALID PROVIDER" }] }, { models: [{ ...list[0], input: -1 }] }, { models: [list[0], list[0]] }, {}]) {
+  // A provider is any slug: one a later Chest connects reads as it is.
+  for (const provider of ["a", "local-llm-2", "a".repeat(63)]) {
+    reply = response => json(response, 200, { models: [{ ...list[0], provider }] });
+    assert.equal((await ai.models())[0]?.provider, provider);
+  }
+  for (const value of [{ models: [...list].reverse() }, ...["INVALID PROVIDER", "OpenRouter", "", "-mistral", "mistral.ai", "open router", "a".repeat(64), 7, null].map(provider => ({ models: [{ ...list[0], provider }] })), { models: [{ alias: "default", model: "anthropic/claude-x", input: 3, output: 15 }] }, { models: [{ ...list[0], input: -1 }] }, { models: [list[0], list[0]] }, {}]) {
     reply = response => json(response, 200, value);
     await assert.rejects(ai.models(), Unavailable, JSON.stringify(value));
   }
