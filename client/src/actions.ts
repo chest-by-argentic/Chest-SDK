@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { member, type Member } from "./member.js";
-import { actionChannel, delivery, json, object } from "./signed.js";
+import { actionChannel, delivery, json, memorySeen, object, type Seen } from "./signed.js";
 
 // What Perseus may read and do in a server tool, in a member's name: its
 // chest.json declares each action, a sentence the member reads and the
@@ -31,7 +31,7 @@ import { actionChannel, delivery, json, object } from "./signed.js";
 //     const { status, body } = await actions.handle(request, {
 //       "add-task": async ({ input, member }) => ({ said: `Added “${await addTask(input, member)}”` }),
 //       tasks: async ({ member }) => ({ said: "Your open tasks", data: await openTasks(member) }),
-//     });
+//     }, { seen });
 //     return new Response(body, { status, headers: { "Content-Type": "application/json" } });
 //   }
 //
@@ -40,6 +40,11 @@ import { actionChannel, delivery, json, object } from "./signed.js";
 // 280 characters; data, what a read returns, JSON of 64 KiB at most. A
 // handler refuses with Refused: “invalid_input” for an input it cannot
 // take, “refused” for what the member may not do.
+//
+// The Chest makes each call once, under an id of its own, and its
+// signature holds 60 seconds. A call answered is never answered again:
+// handle remembers the ids answered in seen, the store events and
+// schedules use, and refuses the same call posted a second time.
 
 // A call: its id (“act_…”), the action's name, its input as the Chest
 // checked it, and the member it is made for.
@@ -50,6 +55,8 @@ export type Answer = { said: string; data?: unknown };
 
 // What handle() calls for each action, by its name.
 export type Handlers = Record<string, (call: Call) => Answer | Promise<Answer>>;
+
+export type { Seen };
 
 // A refusal of the handler, as the Chest tells Perseus.
 export class Refused extends Error {
@@ -82,7 +89,10 @@ function nameOf(request: IncomingMessage | Request): string | null {
 // another signature, another tool, expired, a body other than the one
 // signed or not {"input": {…}}, no member's assertion. It reads the body
 // (64 KiB at most): call it before anything else reads it. It never throws
-// for what a request carries.
+// for what a request carries. It remembers nothing: the same request reads
+// as the same call for as long as its signature holds (60 seconds). A tool
+// that routes calls itself, without handle, refuses a call id it already
+// answered.
 export async function read(request: IncomingMessage | Request): Promise<Call | null> {
   const name = nameOf(request);
   const asked = name === null ? null : member(request);
@@ -104,43 +114,46 @@ export function answer(said: string, data?: unknown): string {
   return body;
 }
 
-const seenActions = new Map<string, number>();
-const actionReplayTTL = 5 * 60 * 1000;
-const maxSeenActions = 4096;
+const remembered = memorySeen();
+// The calls whose handler runs now in this process: the same call posted
+// again meanwhile is refused before seen could know it.
+const running = new Set<string>();
 
-function recordAction(id: string): boolean {
-  const now = Date.now();
-  if (seenActions.size >= maxSeenActions) {
-    for (const [k, exp] of seenActions) {
-      if (exp <= now) seenActions.delete(k);
-    }
-    if (seenActions.size >= maxSeenActions) {
-      const oldest = seenActions.keys().next().value;
-      if (oldest !== undefined) seenActions.delete(oldest);
-    }
-  }
-  const existing = seenActions.get(id);
-  if (existing !== undefined && existing > now) return false;
-  seenActions.set(id, now + actionReplayTTL);
-  return true;
-}
-
-// handle reads one call and runs the handler of its action: the status and
-// the body to answer the Chest. 401 for a call that is not the Chest's or
-// for a replayed call id; 404 for an action without a handler; 200 and
-// { said, data? } once the handler answered; 400 { error: "invalid_input" }
-// or 403 { error: "refused" } when it threw Refused. Any other error is
-// thrown: answer 500.
-export async function handle(request: IncomingMessage | Request, handlers: Handlers): Promise<{ status: number; body: string }> {
+// handle reads one call and runs the handler of its action, once: the
+// status and the body to answer the Chest. 401 for a call that is not the
+// Chest's; 404 for an action without a handler; 409 { error: "replayed" }
+// for a call already answered (seen.has) or whose handler still runs; 200
+// and { said, data? } once the handler answered; 400 { error:
+// "invalid_input" } or 403 { error: "refused" } when it threw Refused. A
+// call answered — by a sentence or by a refusal — is added to seen. Any
+// other error leaves the call unseen and is thrown: answer 500; the same
+// call may then be handled again while its signature holds. seen is the
+// store of the calls answered (memorySeen by default, lost at a restart
+// and not shared between processes: give a durable one — events' store
+// serves all three, the ids never meet — when an action must never be done
+// twice; an id matters for as long as its signature holds, 60 seconds).
+export async function handle(request: IncomingMessage | Request, handlers: Handlers, options: { seen?: Seen } = {}): Promise<{ status: number; body: string }> {
   const call = await read(request);
-  if (!call || !recordAction(call.id)) return { status: 401, body: JSON.stringify({ error: "unauthorized" }) };
+  if (!call) return { status: 401, body: JSON.stringify({ error: "unauthorized" }) };
   const handler = Object.hasOwn(handlers, call.name) ? handlers[call.name] : undefined;
   if (!handler) return { status: 404, body: JSON.stringify({ error: "not_found" }) };
+  const replayed = { status: 409, body: JSON.stringify({ error: "replayed" }) };
+  if (running.has(call.id)) return replayed;
+  running.add(call.id);
   try {
-    const result = await handler(call);
-    return { status: 200, body: answer(result.said, result.data) };
-  } catch (error) {
-    if (error instanceof Refused) return { status: error.code === "invalid_input" ? 400 : 403, body: JSON.stringify({ error: error.code }) };
-    throw error;
+    const seen = options.seen ?? remembered;
+    if (await seen.has(call.id)) return replayed;
+    let answered: { status: number; body: string };
+    try {
+      const result = await handler(call);
+      answered = { status: 200, body: answer(result.said, result.data) };
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      answered = { status: error.code === "invalid_input" ? 400 : 403, body: JSON.stringify({ error: error.code }) };
+    }
+    await seen.add(call.id);
+    return answered;
+  } finally {
+    running.delete(call.id);
   }
 }
