@@ -18,7 +18,7 @@ server-side:
 | Will the Chest take this repository? | `npx chest check` (`--json`) from `@argentic/chest-check` | a clone of Chest-SDK (`check/`, not on npm yet), a Git repository |
 | The tool's own PostgreSQL database | `databaseUrl()` from `@argentic/chest-sdk/database` | `"capabilities": ["database"]` in `chest.json` |
 | Sensitive values (an IBAN, a salary, a confidential message) that only members open, never the Data tab, agents or backups | `seal`, `sealMany`, `open`, `openMany`, `isSealed` from `@argentic/chest-sdk/sealed` | `"capabilities": ["sealed"]` (and `"roles"` to seal for some) |
-| The tool's private files | `put`, `get`, `stat`, `list`, `move`, `delete`, `url`, `uploadUrl` from `@argentic/chest-sdk/files` | `"capabilities": ["files"]` in `chest.json` (and `"files": {"maxObject"}` beyond 32 MiB per object; no quota: the tools share the server's workload volume) |
+| The tool's private files | `put`, `get`, `getStream` (a large file as a stream), `stat`, `list`, `move`, `delete`, `url`, `uploadUrl` from `@argentic/chest-sdk/files` | `"capabilities": ["files"]` in `chest.json` (and `"files": {"maxObject"}` beyond 32 MiB per object; no quota: the tools share the server's workload volume) |
 | The company's folders of Files the owner gives the tool (receipts, contracts), for a member or for a schedule | `list`, `files`, `get`, `url`, `put`, `uploadUrl`, `remove` from `@argentic/chest-sdk/folders` | `"capabilities": ["folders"]` and `"folders": {"purpose", "level": "view" \| "edit"}` |
 | Who else has the tool | `list`, `get`, `lookup`, `groups.list` from `@argentic/chest-sdk/members` | `"capabilities": ["members"]` (`"members.email"` too for addresses, `"members.groups"` for every group of the Chest — a tool open to everyone that offers “the Sales team”) |
 | Be told when members change, lose access, leave or ask to be erased | `handle`, `verify`, `acknowledgeErasure` from `@argentic/chest-sdk/events` | `"capabilities": ["members"]` and `"receives": ["member.*"]` |
@@ -76,6 +76,7 @@ const sql = postgres(databaseUrl(), { max: 5 });
 import * as files from "@argentic/chest-sdk/files";
 await files.put("reports/2026.pdf", bytes, "application/pdf");
 const { url } = await files.url("reports/2026.pdf"); // 15-minute signed link
+const big = await files.getStream("exports/2026.zip", { signal: request.signal }); // a large file, never whole in memory
 ```
 
 ```ts

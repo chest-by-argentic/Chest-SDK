@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
-import { after, afterEach, before, test } from "node:test";
+import { after, afterEach, before, mock, test } from "node:test";
 import { CapabilityNotGranted, ChestError, StorageFull, TooLarge, Unavailable } from "../src/errors.js";
 import * as files from "../src/files.js";
+import { open } from "../src/api.js";
 
 // A Chest's API as the broker answers it (chest/toolfiles of the Chest
 // repository), in memory: the SDK is tested against its routes and codes.
@@ -14,6 +15,14 @@ let refuse: { status: number; code: string } | null = null;
 // An answer that is not the Chest's, given as it is with a 200.
 let forged: { value: unknown } | null = null;
 let seen: { method: string; url: string; type: string | undefined; body: string }[] = [];
+// A file the Chest sends piece by piece: pieces of 1 KiB, one every `every`
+// milliseconds, then the end — or nothing more, the answer left open
+// (stalls) —, or no answer at all (silent).
+let flow: { pieces: number; every: number; stalls?: boolean; silent?: boolean } | null = null;
+const piece = Buffer.alloc(1024, "p");
+// The answers left open, and how many requests the tool ended itself.
+const flowing = new Set<ServerResponse>();
+let ended = 0;
 const link = "https://web-chest.atelier.example/_chest/files/eyJ0b29sIjoid2ViIn0.c2lnbmF0dXJl";
 const upload = "https://web-chest.atelier.example/_chest/files/upload/eyJ0b29sIjoid2ViIiwidXAiOjF9.c2lnbmF0dXJl";
 // A visitor's: a path, on whichever address of the public part its page is.
@@ -71,6 +80,24 @@ const server: Server = createServer(async (request, response) => {
     kept.set(name, k);
     return answer(response, 201, describe(name, k));
   }
+  if (flow && request.method === "GET" && url.search === "") {
+    const sending = flow;
+    flowing.add(response);
+    response.on("close", () => {
+      if (!response.writableFinished) ended++;
+      flowing.delete(response);
+    });
+    if (sending.silent) return;
+    response.writeHead(200, { "Content-Type": "application/zip" });
+    let sent = 0;
+    const send = (): void => {
+      if (response.destroyed) return;
+      response.write(piece);
+      if (++sent < sending.pieces) setTimeout(send, sending.every);
+      else if (!sending.stalls) response.end();
+    };
+    return send();
+  }
   if (!object) return answer(response, 404, { error: "not_found" });
   if (request.method === "GET" && url.search === "?stat") return answer(response, 200, describe(name, object));
   if (request.method === "GET") return void response.writeHead(200, { "Content-Type": object.type, "Content-Length": String(object.data.length) }).end(object.data);
@@ -92,6 +119,10 @@ after(() => {
   else process.env["CHEST_API"] = given;
 });
 afterEach(() => {
+  mock.timers.reset();
+  for (const response of flowing) response.destroy();
+  flow = null;
+  ended = 0;
   kept.clear();
   refuse = null;
   forged = null;
@@ -115,6 +146,140 @@ test("put, get, list, delete and url, as the Chest's API answers them", async ()
   await assert.rejects(files.url("none"), (error: unknown) => error instanceof ChestError && error.code === "not_found" && error.status === 404);
   assert.equal(await files.delete("raw.bin"), true);
   assert.equal(await files.delete("raw.bin"), false);
+});
+
+// all reads a stream to its end.
+async function all(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
+  const pieces: Uint8Array[] = [];
+  for await (const chunk of stream) pieces.push(chunk);
+  return Buffer.concat(pieces);
+}
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+// settled says whether a promise ended within ms milliseconds of real time.
+const settled = (promise: Promise<unknown>, ms: number) => Promise.race([promise.then(() => true, () => true), pause(ms).then(() => false)]);
+
+test("getStream gives a file piece by piece, with its type and its size; null without one", async () => {
+  const data = Buffer.alloc(3 << 20, "z");
+  await files.put("exports/year.zip", data, "application/zip");
+  const file = await files.getStream("exports/year.zip");
+  assert.equal(file?.type, "application/zip");
+  assert.equal(file?.size, data.length);
+  assert.ok((await all(file!.stream)).equals(data));
+  assert.equal(await files.getStream("exports/none.zip"), null);
+  // A file the Chest sends without saying its length has no size.
+  flow = { pieces: 3, every: 1 };
+  const chunked = await files.getStream("exports/live.zip");
+  assert.equal(chunked?.size, undefined);
+  assert.equal((await all(chunked!.stream)).length, 3 * piece.length);
+  flow = null;
+  // The Chest's refusals, and a name outside the grammar, as for get.
+  refuse = { status: 403, code: "capability_not_granted" };
+  await assert.rejects(files.getStream("exports/year.zip"), CapabilityNotGranted);
+  refuse = { status: 503, code: "unavailable" };
+  await assert.rejects(files.getStream("exports/year.zip"), Unavailable);
+  refuse = null;
+  await assert.rejects(files.getStream("../year.zip"), (error: unknown) => error instanceof ChestError && error.code === "invalid_name");
+});
+
+test("a long download is never cut: a stream has no deadline as a whole", async () => {
+  // The Chest sends for 600 ms, four times the 150 ms it has to answer and
+  // the 150 ms it may stay silent: every piece comes.
+  flow = { pieces: 13, every: 50 };
+  const { response, body } = await open("files", "/files/exports/long.zip", { deadline: 150, stall: 150 });
+  assert.equal(response.status, 200);
+  assert.equal((await all(body!)).length, 13 * piece.length);
+  assert.equal(ended, 0);
+});
+
+test("a tool that reads slowly is not timed: only the Chest's silence is", async () => {
+  flow = { pieces: 4, every: 1 };
+  const { body } = await open("files", "/files/exports/slow-reader.zip", { deadline: 150, stall: 100 });
+  const reader = body!.getReader();
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    // Three times the silence allowed, spent by the tool, not the Chest.
+    await pause(300);
+  }
+  assert.equal(size, 4 * piece.length);
+});
+
+test("a Chest that stops sending ends the stream: Unavailable after the silence allowed", async () => {
+  flow = { pieces: 2, every: 20, stalls: true };
+  const { body } = await open("files", "/files/exports/stalled.zip", { deadline: 150, stall: 150 });
+  const reader = body!.getReader();
+  let size = 0;
+  const started = Date.now();
+  await assert.rejects(async () => {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      size += value.byteLength;
+    }
+  }, Unavailable);
+  assert.equal(size, 2 * piece.length);
+  assert.ok(Date.now() - started >= 150 && Date.now() - started < 2000, `ended after ${Date.now() - started} ms`);
+  // The request is ended on the Chest's side too.
+  while (ended === 0) await pause(5);
+});
+
+test("getStream allows the Chest 30 seconds of silence, and no more", async () => {
+  flow = { pieces: 1, every: 0, stalls: true };
+  // The stream's own timers are the test's; the network is real.
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const file = await files.getStream("exports/stalled.zip");
+  const reader = file!.stream.getReader();
+  assert.equal((await reader.read()).value?.byteLength, piece.length);
+  let ended = false;
+  const next = reader.read();
+  next.catch(() => undefined).finally(() => { ended = true; });
+  // The read waits for the Chest: its silence is timed from now.
+  await turn();
+  mock.timers.tick(29999);
+  await turn();
+  assert.equal(ended, false);
+  mock.timers.tick(1);
+  await assert.rejects(next, Unavailable);
+});
+
+test("the Chest answers a stream within its deadline, like any call", async () => {
+  flow = { pieces: 0, every: 0, silent: true };
+  await assert.rejects(open("files", "/files/exports/never.zip", { deadline: 100, stall: 100 }), Unavailable);
+  while (ended === 0) await pause(5);
+});
+
+test("a signal aborts a stream with its reason, before it is asked or while it comes; cancelling ends the request", async () => {
+  await assert.rejects(files.getStream("exports/year.zip", { signal: AbortSignal.abort(new Error("never asked")) }), /never asked/u);
+  assert.equal(seen.length, 0);
+  // While the Chest has not answered.
+  flow = { pieces: 0, every: 0, silent: true };
+  const early = new AbortController();
+  const asking = files.getStream("exports/never.zip", { signal: early.signal });
+  while (flowing.size === 0) await pause(5);
+  early.abort(new Error("gave up"));
+  await assert.rejects(asking, /gave up/u);
+  while (ended < 1) await pause(5);
+  // While the file comes: the read that waits, and every later one.
+  flow = { pieces: 1, every: 0, stalls: true };
+  const leaving = new AbortController();
+  const file = await files.getStream("exports/stalled.zip", { signal: leaving.signal });
+  const reader = file!.stream.getReader();
+  await reader.read();
+  const waiting = reader.read();
+  leaving.abort(new Error("the member left"));
+  await assert.rejects(waiting, /the member left/u);
+  await assert.rejects(reader.read(), /the member left/u);
+  while (ended < 2) await pause(5);
+  // A tool that has read enough cancels: the Chest stops sending.
+  const partial = await files.getStream("exports/stalled.zip");
+  const first = partial!.stream.getReader();
+  await first.read();
+  await first.cancel();
+  while (ended < 3) await pause(5);
+  assert.equal(await settled(first.closed, 500), true);
 });
 
 test("the Chest's refusals are errors the tool tests", async () => {

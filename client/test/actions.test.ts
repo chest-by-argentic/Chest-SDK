@@ -83,6 +83,145 @@ test("handle answers the handler's sentence, its refusals by their code", async 
   }
 });
 
+// A tool whose handlers count their runs, and may fail or wait.
+function countingTool(options: { seen?: actions.Seen } = {}) {
+  const state = { runs: 0, fail: false, wait: null as Promise<void> | null };
+  const tool = async (request: Request): Promise<Response> => {
+    try {
+      const { status, body } = await actions.handle(request, {
+        "add-paper": async ({ input }) => {
+          state.runs++;
+          if (state.wait) await state.wait;
+          if (state.fail) throw new Error("the database is away");
+          if (input["section"] === "hr") throw new actions.Refused("refused");
+          return { said: "Filed" };
+        },
+      }, options);
+      return new Response(body, { status });
+    } catch {
+      return new Response(null, { status: 500 });
+    }
+  };
+  return { state, tool };
+}
+const replayed = { status: 409, body: { error: "replayed" } };
+
+test("a call answered is never answered again: the same call posted twice runs its handler once", async () => {
+  const chest = await fakeChest({ members: [camille] });
+  try {
+    const { state, tool } = countingTool();
+    const id = "act_aaaaaaaaaaaaaaaaaaaaaaaaaa";
+    assert.deepEqual(await chest.act("add-paper", { section: "insurance" }, camille, tool, { id }), { status: 200, body: { said: "Filed" } });
+    assert.deepEqual(await chest.act("add-paper", { section: "insurance" }, camille, tool, { id }), replayed);
+    // The same id under another input, as a forger of the id alone would post it.
+    assert.deepEqual(await chest.act("add-paper", { section: "legal" }, camille, tool, { id }), replayed);
+    assert.equal(state.runs, 1);
+    // A refusal is an answer too: the call is not run a second time.
+    const refused = "act_bbbbbbbbbbbbbbbbbbbbbbbbbb";
+    assert.deepEqual(await chest.act("add-paper", { section: "hr" }, camille, tool, { id: refused }), { status: 403, body: { error: "refused" } });
+    assert.deepEqual(await chest.act("add-paper", { section: "hr" }, camille, tool, { id: refused }), replayed);
+    assert.equal(state.runs, 2);
+    // Another call of the same action is its own.
+    assert.equal((await chest.act("add-paper", { section: "insurance" }, camille, tool)).status, 200);
+    assert.equal(state.runs, 3);
+  } finally {
+    await chest.close();
+  }
+});
+
+test("a handler that throws leaves the call unseen: the same call is handled again", async () => {
+  const chest = await fakeChest({ members: [camille] });
+  try {
+    const { state, tool } = countingTool();
+    const id = "act_cccccccccccccccccccccccccc";
+    state.fail = true;
+    assert.equal((await chest.act("add-paper", { section: "insurance" }, camille, tool, { id })).status, 500);
+    state.fail = false;
+    assert.deepEqual(await chest.act("add-paper", { section: "insurance" }, camille, tool, { id }), { status: 200, body: { said: "Filed" } });
+    assert.deepEqual(await chest.act("add-paper", { section: "insurance" }, camille, tool, { id }), replayed);
+    assert.equal(state.runs, 2);
+  } finally {
+    await chest.close();
+  }
+});
+
+test("the same call posted while its handler runs is refused", async () => {
+  const chest = await fakeChest({ members: [camille] });
+  try {
+    const { state, tool } = countingTool();
+    const id = "act_dddddddddddddddddddddddddd";
+    let release = (): void => undefined;
+    state.wait = new Promise<void>(resolve => { release = resolve; });
+    const first = chest.act("add-paper", { section: "insurance" }, camille, tool, { id });
+    while (state.runs === 0) await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(await chest.act("add-paper", { section: "insurance" }, camille, tool, { id }), replayed);
+    release();
+    assert.deepEqual(await first, { status: 200, body: { said: "Filed" } });
+    assert.equal(state.runs, 1);
+  } finally {
+    await chest.close();
+  }
+});
+
+test("seen is the tool's own store: asked before the handler, told once it answered, kept across a restart", async () => {
+  const chest = await fakeChest({ members: [camille] });
+  try {
+    // A table of the tool's database, here a set that outlives the handler's process.
+    const table = new Set<string>();
+    const asked: string[] = [];
+    const seen: actions.Seen = { has: async id => (asked.push(id), table.has(id)), add: async id => void table.add(id) };
+    const before = countingTool({ seen });
+    const id = "act_eeeeeeeeeeeeeeeeeeeeeeeeee";
+    before.state.fail = true;
+    assert.equal((await chest.act("add-paper", { section: "insurance" }, camille, before.tool, { id })).status, 500);
+    assert.deepEqual([asked, [...table]], [[id], []]);
+    before.state.fail = false;
+    assert.equal((await chest.act("add-paper", { section: "insurance" }, camille, before.tool, { id })).status, 200);
+    assert.deepEqual([...table], [id]);
+    // The tool restarted: what its process remembered is gone, its table is not.
+    const after = countingTool({ seen });
+    assert.deepEqual(await chest.act("add-paper", { section: "insurance" }, camille, after.tool, { id }), replayed);
+    assert.equal(after.state.runs, 0);
+    // An action without a handler is never added: nothing was answered.
+    const { status } = await actions.handle(await signedCall(chest, "remove", "act_ffffffffffffffffffffffffff"), {}, { seen });
+    assert.equal(status, 404);
+    assert.equal(table.has("act_ffffffffffffffffffffffffff"), false);
+  } finally {
+    await chest.close();
+  }
+});
+
+// signedCall is the request the fake Chest posts for a call, kept to hand
+// it to handle directly.
+async function signedCall(chest: Awaited<ReturnType<typeof fakeChest>>, name: string, id: string): Promise<Request> {
+  let posted: Request | undefined;
+  await chest.act(name, {}, camille, request => {
+    posted = request.clone();
+    return new Response("{}", { status: 200 });
+  }, { id });
+  return posted!;
+}
+
+test("a call is the Chest's for 60 seconds: within, a replay is refused by seen; past them, by its signature", () => inChest(async () => {
+  mock.timers.enable({ apis: ["Date"], now: signedAt * 1000 });
+  let runs = 0;
+  const handlers: actions.Handlers = { "add-paper": () => (runs++, { said: "Filed" }) };
+  // A store that forgets nothing, and one that knows nothing, as after a restart.
+  const kept = new Set<string>();
+  const durable: actions.Seen = { has: id => kept.has(id), add: id => void kept.add(id) };
+  assert.equal((await actions.handle(call(), handlers, { seen: durable })).status, 200);
+  mock.timers.setTime((signedAt + 30) * 1000);
+  assert.deepEqual(await actions.handle(call(), handlers, { seen: durable }), { status: 409, body: `{"error":"replayed"}` });
+  // The signature still holds 64 seconds after it was made (60, and 5 of skew)…
+  mock.timers.setTime((signedAt + 64) * 1000);
+  assert.equal((await actions.handle(call(), handlers, { seen: durable })).status, 409);
+  // …and no longer after: the call is refused even by a tool that remembers nothing.
+  mock.timers.setTime((signedAt + 65) * 1000);
+  const forgetful: actions.Seen = { has: () => false, add: () => undefined };
+  assert.deepEqual(await actions.handle(call(), handlers, { seen: forgetful }), { status: 401, body: `{"error":"unauthorized"}` });
+  assert.equal(runs, 1);
+}));
+
 test("an answer is one printable sentence and 64 KiB at most", () => {
   assert.equal(actions.answer("Done"), `{"said":"Done"}`);
   assert.throws(() => actions.answer("  "));

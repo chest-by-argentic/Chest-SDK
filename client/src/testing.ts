@@ -144,6 +144,10 @@ export type FakeEmitted = { id: string; type: string; data: Record<string, unkno
 // default).
 export type FakeRun = { id?: string; scheduledAt?: string; attempt?: number };
 
+// A call for act: its id (a new act_… by default: name it to post the same
+// call twice, as a replay would).
+export type FakeCall = { id?: string };
+
 // A fake Chest in the test's process: its address — its API, and the origin
 // where it serves the links and takes the uploads it signs —, the token and
 // the tool it set in the environment, what it keeps (members, groups, files
@@ -156,7 +160,8 @@ export type FakeRun = { id?: string; scheduledAt?: string; attempt?: number };
 // /chest-events of its address, or a handler of Web Requests — and says the
 // status it answered, run, which delivers a run of a schedule the same way
 // on /chest-schedules, act, which calls an action in a member's name on
-// /chest-actions/<name> and says the status and the body answered, and
+// /chest-actions/<name> and says the status and the body answered (under an
+// id of the test's, the same call posted again), and
 // close, which stops it and restores the
 // environment. Its members are those who have the tool: the others are
 // skipped.
@@ -183,7 +188,7 @@ export type FakeChest = {
   emitted: FakeEmitted[];
   deliver(event: FakeEvent, to: string | ((request: Request) => Response | Promise<Response>)): Promise<number>;
   run(name: string, to: string | ((request: Request) => Response | Promise<Response>), run?: FakeRun): Promise<number>;
-  act(name: string, input: Record<string, unknown>, member: Member, to: string | ((request: Request) => Response | Promise<Response>)): Promise<{ status: number; body: unknown }>;
+  act(name: string, input: Record<string, unknown>, member: Member, to: string | ((request: Request) => Response | Promise<Response>), call?: FakeCall): Promise<{ status: number; body: unknown }>;
   close(): Promise<void>;
 };
 
@@ -956,8 +961,8 @@ export async function fakeChest(options: FakeChestOptions = {}): Promise<FakeChe
     const body = JSON.stringify({ id, name, scheduledAt: run.scheduledAt ?? new Date().toISOString(), attempt: run.attempt ?? 1 });
     return status(post("/chest-schedules", scheduleChannel, id, body, to));
   };
-  chest.act = async (name, input, member, to) => {
-    const answer = await post("/chest-actions/" + name, actionChannel, newId("act_"), JSON.stringify({ input }), to, { "Chest-Member": signAssertion(member, { token, tool }) });
+  chest.act = async (name, input, member, to, call = {}) => {
+    const answer = await post("/chest-actions/" + name, actionChannel, call.id ?? newId("act_"), JSON.stringify({ input }), to, { "Chest-Member": signAssertion(member, { token, tool }) });
     return { status: answer.status, body: json(await answer.text()) };
   };
   chest.close = async () => {
