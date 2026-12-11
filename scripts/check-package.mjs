@@ -21,7 +21,6 @@ const name = manifest.name;
 const expected = {
   errors: ["AiCapReached", "AiModelNotAllowed", "AiRefused", "AiUnavailable", "CapabilityNotGranted", "ChestError", "MemberRequired", "NotAllowed", "QuotaExceeded", "RateLimited", "SealedInvalid", "SealedLocked", "SealedLost", "StorageFull", "TooLarge", "Unavailable"],
   member: ["groupIdPattern", "languagePattern", "member", "memberIdPattern", "timeZonePattern"],
-  visitors: ["visitor", "visitorIdPattern"],
   chest: ["chest"],
   database: ["databaseUrl"],
   sealed: ["isSealed", "open", "openMany", "seal", "sealMany"],
