@@ -1504,6 +1504,15 @@ Chest.
 listed every provider needs a default —, and `models()` reads a provider
 it does not know instead of throwing `Unavailable`.
 
+## Python
+
+A tool written in Python (`"runtime": "python"`, contract 0.8) embeds
+`chest_sdk`, in [`python/`](python/README.md): the same contract — member,
+chest, database, members, notifications, events, schedules, actions,
+errors, testing — with the standard library alone, vendored into the tool
+as a hashed wheel. It is released with this package, under the same
+version.
+
 ## What this repository is not
 
 This repository is public and **is not a tool**: it has no `chest.json`, and a
@@ -1545,6 +1554,11 @@ it alone.
 The package stays dependency-free (`node:*` only) and reaches nothing but the
 Chest's API on `127.0.0.1`. `AGENTS.md` is a usage guide for AI agents
 building a tool with this package.
+
+`python/` is the Python client (`python/README.md` says how it is tested,
+typed and packed); its tests read the Chest-signed vectors from
+`client/test`, so a vector regenerated for one client is regenerated for
+both.
 
 ## Licence
 
