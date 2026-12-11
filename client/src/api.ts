@@ -58,9 +58,95 @@ export async function ask(capability: string, method: string, path: string, init
   }
 }
 
+// How long the Chest may send nothing of a body a tool is reading from open,
+// in milliseconds.
+const stallTime = 30000;
+
+// open asks for something large — a file — and gives its body as it comes,
+// never whole in memory. The Chest answers (its status and headers) within
+// deadline milliseconds, as for ask. A 200 then has no deadline as a whole,
+// so that a long download is never cut: body ends with Unavailable only
+// when the Chest sends nothing for stall milliseconds while the tool waits
+// for the next piece (a tool that stops reading is not timed: it cancels
+// the stream or aborts), and with the signal's reason when the caller's
+// signal aborts. Cancelling body ends the request. Any other status comes
+// with its short body read already (response), within the same deadline,
+// and no body to stream. The timers are this function's own, held by the
+// stream: the behaviour is the same on every runtime.
+export async function open(capability: string, path: string, init: { signal?: AbortSignal; deadline?: number; stall?: number } = {}): Promise<{ response: Response; body: ReadableStream<Uint8Array> | null }> {
+  const url = base(capability) + path;
+  const { signal } = init;
+  signal?.throwIfAborted();
+  const request = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let streamed: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const settle = (): void => {
+    clearTimeout(timer);
+    timer = undefined;
+    signal?.removeEventListener("abort", aborted);
+  };
+  // stop ends the request and, once it streams, the stream with why: said
+  // to the tool by this function itself, whatever the runtime does of an
+  // abort once the answer has begun.
+  const stop = (why: unknown): void => {
+    settle();
+    streamed?.error(why);
+    request.abort();
+    void reader?.cancel().catch(() => undefined);
+  };
+  function aborted(): void {
+    stop(signal!.reason);
+  }
+  signal?.addEventListener("abort", aborted, { once: true });
+  timer = setTimeout(() => request.abort(), init.deadline ?? deadline);
+  let response: Response;
+  try {
+    response = await fetch(url, { method: "GET", redirect: "error", signal: request.signal });
+    if (response.status === 200 && !response.body) throw new Unavailable();
+    if (response.status !== 200) {
+      const said = await read(response, maxAnswer);
+      settle();
+      return { response: new Response(said.byteLength > 0 ? said : null, { status: response.status, headers: response.headers }), body: null };
+    }
+  } catch {
+    settle();
+    if (signal?.aborted) throw signal.reason;
+    throw new Unavailable();
+  }
+  clearTimeout(timer);
+  const source = reader = response.body!.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamed = controller;
+    },
+    // One piece for each read of the tool, awaited no longer than stall.
+    async pull(controller) {
+      timer = setTimeout(() => stop(new Unavailable()), init.stall ?? stallTime);
+      try {
+        const { done, value } = await source.read();
+        clearTimeout(timer);
+        if (!done) return controller.enqueue(value);
+        settle();
+        controller.close();
+      } catch {
+        // Cut by the Chest; stopped here, the stream already says why.
+        settle();
+        controller.error(new Unavailable());
+      }
+    },
+    async cancel() {
+      settle();
+      request.abort();
+      await source.cancel().catch(() => undefined);
+    },
+  }, { highWaterMark: 0 });
+  return { response, body };
+}
+
 // read takes a body of limit bytes at most; beyond, or cut, the answer is not
 // the Chest's.
-export async function read(response: Response, limit: number): Promise<Uint8Array> {
+export async function read(response: Response, limit: number): Promise<Uint8Array<ArrayBuffer>> {
   const declared = Number(response.headers.get("content-length") ?? "0");
   if (declared > limit) throw new Unavailable();
   const chunks: Uint8Array[] = [];

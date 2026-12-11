@@ -1,4 +1,4 @@
-import { chestLink, json, read, ask as chest, refusal as refused } from "./api.js";
+import { chestLink, json, open, read, ask as chest, refusal as refused } from "./api.js";
 import { ChestError, TooLarge, Unavailable } from "./errors.js";
 
 // The private files of a server tool whose chest.json declares
@@ -74,27 +74,31 @@ export async function put(name: string, data: Uint8Array | string, type?: string
   return object(await json(response));
 }
 
-// FileStream is a file opened for streaming so large objects (up to 512 MiB)
-// do not have to be buffered whole in memory.
+// A file as it comes from the Chest: stream, its bytes in order; type, its
+// media type; size, its length in bytes when the Chest says it.
 export type FileStream = { stream: ReadableStream<Uint8Array>; type: string; size?: number };
 
-// getStream opens a file for streaming; null when the tool has none of that name.
-export async function getStream(name: string): Promise<FileStream | null> {
+// getStream opens a file to read it piece by piece — a large one (up to 512
+// MiB) never held whole in memory, as get holds it —; null when the tool
+// has none of that name. The Chest answers within 120 seconds, like any
+// call; the stream then lasts as long as the file does, whatever its size:
+// it ends with Unavailable only when the Chest sends nothing for 30
+// seconds while the tool waits for the next piece, and with the signal's
+// reason when signal aborts (a member who left: pass their request's
+// signal). The stream holds the request open: read it to its end, cancel
+// it, or abort.
+//
+//   const file = await files.getStream("exports/2026.zip", { signal: request.signal });
+//   if (!file) return new Response(null, { status: 404 });
+//   return new Response(file.stream, { headers: { "Content-Type": file.type } });
+export async function getStream(name: string, options: { signal?: AbortSignal } = {}): Promise<FileStream | null> {
   checkName(name);
-  const response = await ask("GET", "/files/" + name);
-  if (response.status === 404) {
-    await response.body?.cancel();
-    return null;
-  }
-  if (response.status !== 200) throw await refusal(response);
-  if (!response.body) throw new Unavailable();
-  const len = response.headers.get("content-length");
-  const parsed = len !== null && /^\d+$/u.test(len) ? Number(len) : undefined;
-  return {
-    stream: response.body,
-    type: response.headers.get("content-type") ?? "application/octet-stream",
-    ...(parsed !== undefined && Number.isSafeInteger(parsed) ? { size: parsed } : {}),
-  };
+  const { response, body } = await open("files", "/files/" + name, options.signal ? { signal: options.signal } : {});
+  if (response.status === 404) return null;
+  if (!body) throw await refusal(response);
+  const length = response.headers.get("content-length");
+  const size = length !== null && /^[0-9]{1,15}$/u.test(length) ? Number(length) : undefined;
+  return { stream: body, type: response.headers.get("content-type") ?? "application/octet-stream", ...(size !== undefined ? { size } : {}) };
 }
 
 // get reads a file; null when the tool has none of that name.

@@ -141,6 +141,9 @@ test("its bounds and refusals are a Chest's", async () => {
   try {
     await assert.rejects(members.list(), CapabilityNotGranted);
     assert.equal(new TextDecoder().decode((await files.get("hello.txt"))?.data), "hello");
+    const streamed = await files.getStream("hello.txt");
+    assert.deepEqual([streamed?.type, streamed?.size, await new Response(streamed?.stream).text()], ["text/plain", 5, "hello"]);
+    assert.equal(await files.getStream("none.txt"), null);
     await files.put("notes/a.txt", "a");
     assert.equal((await files.stat("notes/a.txt"))?.size, 1);
     assert.equal(await files.stat("none.txt"), null);
