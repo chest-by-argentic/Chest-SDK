@@ -63,6 +63,30 @@ export class Unavailable extends ChestError {
   }
 }
 
+// The Chest's owner has not connected what the call goes through — a mail
+// provider for mail, a Stripe account for payments (Settings, Connectors):
+// nothing was sent or made. Keep the tool usable without it, and tell who
+// runs the Chest.
+export class NoConnector extends ChestError {
+  readonly connector: "mail" | "payments";
+  constructor(connector: "mail" | "payments") {
+    super("no_connector", 503, connector === "mail" ? "the Chest's owner has not connected a mail provider" : "the Chest's owner has not connected Stripe");
+    this.connector = connector;
+  }
+}
+
+// The company's mail provider or Stripe refused the request itself — an
+// address it will not write to, a currency the account does not take —:
+// what it said, as it said it (300 characters at most, possibly none).
+// Nothing was sent or made.
+export class ProviderRefused extends ChestError {
+  readonly said: string;
+  constructor(said: string) {
+    super("provider_refused", 422, said ? `the provider refused: ${said}` : "the provider refused the request");
+    this.said = said;
+  }
+}
+
 // The month's AI budget is spent: the tool's cap (scope "tool") or the
 // Chest's (scope "chest"), until resetsAt. Nothing was spent on the refused
 // call. Keep the tool usable without AI and tell the member AI features are

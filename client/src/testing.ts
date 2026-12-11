@@ -5,13 +5,15 @@ import type { Duplex } from "node:stream";
 import type { Alias, Provider } from "./ai.js";
 import type { AiUnavailableReason } from "./errors.js";
 import { clockSkew, eventWindow, fieldNamePattern, fieldOf, instantOf, isAudience, isDeclaredData, isToolEventType, itemIdPattern, maxData, rolePattern } from "./eventrules.js";
-import type { ChestEvent, EmitAudience, FolderEvent, ToolEvent } from "./events.js";
+import type { ChestEvent, EmitAudience, FolderEvent, PaymentEvent, ToolEvent } from "./events.js";
 import { groupIdPattern, languagePattern, memberIdPattern, type Member } from "./member.js";
 import { forget } from "./members.js";
 import { actionChannel, eventChannel, json, object, scheduleChannel, sign, signClaims, type Channel } from "./signed.js";
+import { checkoutData, fakeConnectors, type FakeConnectors, type FakeConnectorsOptions } from "./testing-connectors.js";
 import { fakeFolders, type FakeFolders, type FakeFoldersOptions } from "./testing-folders.js";
 import { fakeRealtime, type FakeRealtime, type FakeRealtimeOptions } from "./testing-realtime.js";
 
+export type { FakeCheckout, FakeConnectors, FakeConnectorsOptions, FakeMail, FakePortal } from "./testing-connectors.js";
 export type { FakeDocument, FakeDocumentOpen, FakeFolder, FakeFolders, FakeFoldersOptions } from "./testing-folders.js";
 export type { FakeChannelRule, FakeFeed, FakePublished, FakeRealtime, FakeRealtimeOptions, FakeSent } from "./testing-realtime.js";
 
@@ -26,7 +28,9 @@ export type { FakeChannelRule, FakeFeed, FakePublished, FakeRealtime, FakeRealti
 // for the members and roles it keeps; withMember carries the member's
 // ticket), badges, notifications and broadcasts, AI (chat,
 // streamed or not, embeddings, models, usage: deterministic answers, no
-// provider), the acknowledgment of an erasure, the events the tool emits
+// provider), mail and payments (the mails kept instead of sent, the
+// Checkout pages made instead of asked of Stripe, and pay, which tells the
+// tool one was paid), the acknowledgment of an erasure, the events the tool emits
 // (checked against the "emits" of its chest.json, as the Chest checks them,
 // and kept in order) and realtime (the tool's publishes and sends, and the
 // Chest's side of its pages, which the browser client connects to) with the
@@ -96,7 +100,9 @@ export type FakeOpen = { member: string; opened: number; refused: number };
 // sealed for, when not said), the events it receives (["member.*"] by default, [] to answer
 // an acknowledgment 403), the events the tool emits (chest.json "emits":
 // none by default, which answers an emit 403), the files it keeps, the
-// folders of Files it gives (with the capability folders), its AI, and what the Chest is
+// folders of Files it gives (with the capability folders), its AI, its
+// connectors (with the capabilities mail and payments: both connected by
+// default), and what the Chest is
 // (the chest module: "Test organization", UTC, English and euros by default;
 // the tool at https://<tool>-chest.chest.test, its public part at
 // https://<tool>.chest.test), and its realtime: the channels and feeds of
@@ -112,6 +118,7 @@ export type FakeChestOptions = {
   files?: Record<string, { data: Uint8Array | string; type?: string }>;
   folders?: FakeFoldersOptions;
   ai?: FakeAi;
+  connectors?: FakeConnectorsOptions;
   realtime?: FakeRealtimeOptions;
   chest?: { organization?: string; timeZone?: string; language?: string; teamUrl?: string; publicUrl?: string | null };
 };
@@ -122,7 +129,8 @@ export type FakeChestOptions = {
 // trailing ? for an optional one).
 export type FakeEmits = { description: string; data: Record<string, string> };
 
-// An event for deliver: of the members' lifecycle, its type and data; or of
+// An event for deliver: of the members' lifecycle, of the folders or of the
+// tool's payments, its type and data; or of
 // another tool, told apart by its source (the publisher's name), its type,
 // data, subject (none by default) and audience ("all" by default, or the
 // members of this tool who may see it). Its id (a new evt_… by default) and
@@ -130,7 +138,7 @@ export type FakeEmits = { description: string; data: Record<string, string> };
 // twice. It is signed as given: an envelope the Chest would never send
 // makes handle() refuse it.
 export type FakeEvent =
-  | { [K in (ChestEvent | FolderEvent)["type"]]: { type: K; data: Extract<ChestEvent | FolderEvent, { type: K }>["data"]; id?: string; occurredAt?: string } }[(ChestEvent | FolderEvent)["type"]]
+  | { [K in (ChestEvent | FolderEvent | PaymentEvent)["type"]]: { type: K; data: Extract<ChestEvent | FolderEvent | PaymentEvent, { type: K }>["data"]; id?: string; occurredAt?: string } }[(ChestEvent | FolderEvent | PaymentEvent)["type"]]
   | { type: string; source: string; data: Record<string, unknown>; audience?: ToolEvent["audience"]; subject?: string; id?: string; occurredAt?: string };
 
 // An event the tool emitted, as the fake Chest took it: its id, type and
@@ -154,12 +162,15 @@ export type FakeCall = { id?: string };
 // and folders a test changes or reads; the notifications the tool sent, in the order sent, a
 // replaced one last; each member's badge; the erasures the tool
 // acknowledged; its calls to AI, in order; its opens of sealed values, in
-// order; the events it emitted, in order; its realtime: what the tool
+// order; its connectors: the mails it sent, the Checkout pages it made;
+// the events it emitted, in order; its realtime: what the tool
 // published and sent, where a member's page connects, a feed's row
 // committed, a membership row removed), deliver, which delivers an event to the tool — POST
 // /chest-events of its address, or a handler of Web Requests — and says the
 // status it answered, run, which delivers a run of a schedule the same way
-// on /chest-schedules, act, which calls an action in a member's name on
+// on /chest-schedules, pay, which has Stripe say a Checkout page the tool
+// made was completed — paid unless said otherwise — and delivers the tool
+// its payments.checkout.completed, act, which calls an action in a member's name on
 // /chest-actions/<name> and says the status and the body answered (under an
 // id of the test's, the same call posted again), and
 // close, which stops it and restores the
@@ -184,10 +195,13 @@ export type FakeChest = {
   acknowledged: string[];
   ai: FakeAiCall[];
   opens: FakeOpen[];
+  // connectors are the mails the tool sent and the payments it asked for.
+  connectors: FakeConnectors;
   realtime: FakeRealtime;
   emitted: FakeEmitted[];
   deliver(event: FakeEvent, to: string | ((request: Request) => Response | Promise<Response>)): Promise<number>;
   run(name: string, to: string | ((request: Request) => Response | Promise<Response>), run?: FakeRun): Promise<number>;
+  pay(session: string, to: string | ((request: Request) => Response | Promise<Response>), paid?: boolean): Promise<number>;
   act(name: string, input: Record<string, unknown>, member: Member, to: string | ((request: Request) => Response | Promise<Response>), call?: FakeCall): Promise<{ status: number; body: unknown }>;
   close(): Promise<void>;
 };
@@ -383,7 +397,7 @@ export async function fakeChest(options: FakeChestOptions = {}): Promise<FakeChe
     const m = chest.members.find(x => x.id === id);
     return m ? m.role : undefined;
   });
-  const chest: FakeChest = { api: "", token, tool, members: [...(options.members ?? [])], groups: [...(options.groups ?? [])], files, folders: { given: [], documents: new Map(), opens: [] }, full: false, notifications: [], badges: new Map(), acknowledged: [], ai: [], opens: [], realtime: realtime.realtime, emitted: [], deliver: async () => 0, run: async () => 0, act: async () => ({ status: 0, body: null }), close: async () => {} };
+  const chest: FakeChest = { api: "", token, tool, members: [...(options.members ?? [])], groups: [...(options.groups ?? [])], files, folders: { given: [], documents: new Map(), opens: [] }, full: false, notifications: [], badges: new Map(), acknowledged: [], ai: [], opens: [], connectors: { connected: { mail: true, stripe: true }, mails: [], checkouts: [], portals: [], customers: new Set() }, realtime: realtime.realtime, emitted: [], deliver: async () => 0, run: async () => 0, pay: async () => 0, act: async () => ({ status: 0, body: null }), close: async () => {} };
   const former = [...(options.former ?? [])];
   let window = 0, calls = 0;
   // The groups the tool sees: those that give it, or all with members.groups;
@@ -799,6 +813,9 @@ export async function fakeChest(options: FakeChestOptions = {}): Promise<FakeChe
   // their members' tickets those of the sealed values.
   const folders = fakeFolders(options.folders ?? {}, { origin: () => chest.api, ticketMember, members: () => chest.members, typeOf: contentType, body, send });
   chest.folders = folders.folders;
+  // The connectors: the tool's mail and payments, on its own addresses.
+  const connectors = fakeConnectors(options.connectors ?? {}, { capabilities, members: () => chest.members, origins: () => ({ team: process.env["CHEST_TEAM_URL"] ?? "", public: process.env["CHEST_PUBLIC_URL"] ?? null }), body, send });
+  chest.connectors = connectors.connectors;
   async function foldersRoute(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
     if (!capabilities.has("folders")) return send(response, 403, { error: "capability_not_granted" });
     return folders.api(request, response, url);
@@ -912,6 +929,7 @@ export async function fakeChest(options: FakeChestOptions = {}): Promise<FakeChe
       : url.pathname.startsWith("/erasures/") ? erasuresRoute
       : url.pathname === "/events" ? eventsRoute
       : url.pathname.startsWith("/ai/") ? aiRoute
+      : url.pathname === "/mail" || url.pathname === "/payments" || url.pathname.startsWith("/payments/") ? connectors.api
       : url.pathname.startsWith("/sealed/") ? sealedRoute
       : url.pathname === "/members" || url.pathname.startsWith("/members/") || url.pathname === "/groups" ? members
       : url.pathname === "/files" || url.pathname.startsWith("/files/") ? filesRoute
@@ -960,6 +978,14 @@ export async function fakeChest(options: FakeChestOptions = {}): Promise<FakeChe
     const id = run.id ?? newId("run_");
     const body = JSON.stringify({ id, name, scheduledAt: run.scheduledAt ?? new Date().toISOString(), attempt: run.attempt ?? 1 });
     return status(post("/chest-schedules", scheduleChannel, id, body, to));
+  };
+  chest.pay = async (session, to, paid = true) => {
+    const made = chest.connectors.checkouts.find(c => c.id === session);
+    if (!made) throw new Error(`fakeChest: no Checkout page ${JSON.stringify(session)} was made by the tool`);
+    const data = checkoutData(made, paid);
+    // A subscription paid has a customer the tool may open the portal for.
+    if (paid && made.mode === "subscription") chest.connectors.customers.add(data.customer);
+    return chest.deliver({ type: "payments.checkout.completed", data }, to);
   };
   chest.act = async (name, input, member, to, call = {}) => {
     const answer = await post("/chest-actions/" + name, actionChannel, call.id ?? newId("act_"), JSON.stringify({ input }), to, { "Chest-Member": signAssertion(member, { token, tool }) });
