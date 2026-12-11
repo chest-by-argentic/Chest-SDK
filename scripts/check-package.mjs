@@ -175,7 +175,7 @@ import { AiCapReached, AiModelNotAllowed, AiRefused, AiUnavailable, CapabilityNo
 import { member, type Member } from "${name}/member";
 import { databaseUrl } from "${name}/database";
 import * as files from "${name}/files";
-import type { FileData, FileObject, FilePage } from "${name}/files";
+import type { FileData, FileObject, FilePage, FileStream } from "${name}/files";
 import { chest as theChest, type Chest } from "${name}/chest";
 import * as members from "${name}/members";
 import { groups, type GroupPage, type Lookup, type MemberPage } from "${name}/members";
@@ -184,7 +184,8 @@ import type { Audience, BadgeCount, BadgeWrite, Delivery, Notice } from "${name}
 import * as events from "${name}/events";
 import type { EmitOptions, Emitted, Handlers, MemberErased, ReceivedEvent, Seen, ToolEvent } from "${name}/events";
 import * as ai from "${name}/ai";
-import type { AiModel, AiUsage, ChatChunk, ChatMessage, ChatResult, ChatTool, Embeddings } from "${name}/ai";
+import type { AiModel, AiUsage, ChatChunk, ChatMessage, ChatResult, ChatTool, Embeddings, Provider } from "${name}/ai";
+import * as actions from "${name}/actions";
 import { fakeChest, signAssertion, withMember, type FakeAi, type FakeAiCall, type FakeChest, type FakeEmitted, type FakeEvent, type FakeNotification } from "${name}/testing";
 
 export function who(request: Request | IncomingMessage): Member | null { return member(request); }
@@ -192,6 +193,20 @@ export function where(): [Chest, string, string | null] { return [theChest, new 
 export const url: string = databaseUrl();
 export async function keep(): Promise<[FileObject, FileData | null, FilePage, boolean, { url: string; expiresIn: number }]> {
   return [await files.put("a.txt", "a", "text/plain"), await files.get("a.txt"), await files.list({ prefix: "a" }), await files.delete("a.txt"), await sdk.files.url("a.txt")];
+}
+export async function download(signal: AbortSignal): Promise<[FileStream | null, ReadableStream<Uint8Array> | undefined, number | undefined]> {
+  const file = await files.getStream("a.zip", { signal });
+  return [await sdk.files.getStream("a.zip"), file?.stream, file?.size];
+}
+export async function act(request: Request, seen: actions.Seen): Promise<{ status: number; body: string }> {
+  const handlers: actions.Handlers = { tasks: (call: actions.Call): actions.Answer => ({ said: call.member.name, data: [call.id] }) };
+  await sdk.actions.handle(request, handlers);
+  return actions.handle(request, handlers, { seen });
+}
+// A provider is any slug: one this consumer does not know is still one.
+export function provider(model: AiModel): string {
+  const slug: Provider = model.provider, later: Provider = "mistral";
+  return slug === "openrouter" ? "OpenRouter" : slug + later;
 }
 export async function team(): Promise<[MemberPage, Member | null, Lookup, GroupPage, string[] | null]> {
   const page = await groups.list({ limit: 10 });
@@ -234,6 +249,7 @@ export async function test(someone: Member): Promise<string> {
   await chest.deliver(event, "http://127.0.0.1:1");
   await chest.deliver({ type: "quote.accepted", source: "quotes", audience: [someone.id], subject: "q-1", data: { quote: "q-1" } }, "http://127.0.0.1:1");
   const emitted: FakeEmitted[] = chest.emitted;
+  await chest.act("tasks", {}, someone, "http://127.0.0.1:1", { id: "act_" + "a".repeat(26) });
   const acknowledged: string[] = chest.acknowledged;
   await chest.close();
   return signAssertion(someone, { token: chest.token, tool: chest.tool }) + request.url + sent.length + badges.size + acknowledged.length + emitted.length;

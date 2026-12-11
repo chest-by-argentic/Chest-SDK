@@ -26,7 +26,10 @@ this GitHub repository exactly.
    npm version 0.1.1 --no-git-tag-version --workspaces --include-workspace-root
    ```
 
-   Before 1.0: `0.1.x` for a fix, `0.2.0` for an addition or an API change.
+   The MAJOR.MINOR is the tool contract's (README, “Version”; `npm test`
+   refuses another): a new contract is a new minor, `0.8.0`. Between two
+   contracts, a fix or what a tool gains without a newer Chest is a patch,
+   `0.7.1`; the README's “Version” says what it changes.
 2. Merge the pull request once CI is green.
 3. Tag the merged `main` and push the tag:
 

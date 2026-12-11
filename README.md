@@ -36,16 +36,16 @@ client and the testing module are not in the root).
 | `@argentic/chest-sdk/notifications` | `notify`, `broadcast`, `withdraw`, `badge.set`, `badge.setMany`, types `Notice`, `Words`, `Audience`, `Delivery`, `BadgeCount`, `BadgeWrite`: counters on the tool's tile and items in members' inboxes, inside the Chest (capability `notifications`) |
 | `@argentic/chest-sdk/events` | `handle`, `verify`, `emit`, `acknowledgeErasure`, `memorySeen`, `erasureIdPattern`, types `ChestEvent`, `ChestEventType`, `MemberUpdated`, `AccessRevoked`, `MemberRemoved`, `MemberErased`, `MemberChange`, `FolderEvent`, `FolderEventType`, `FolderFileAdded`, `FolderFileRemoved`, `FolderEventFile`, `ToolEvent`, `ToolEventType`, `ReceivedEvent`, `Handler`, `Handlers`, `EmitOptions`, `EmitAudience`, `Emitted`, `Seen`: the events of the members' lifecycle (`"receives": ["member.*"]`), of the documents of the folders it is given (capability `folders`) and of other tools (`"receives": ["quote.accepted"]`) the Chest posts to the tool's `/chest-events`, verified, deduplicated by id; the events the tool tells the others (`"emits"`); and the acknowledgment of an erasure |
 | `@argentic/chest-sdk/schedules` | `handle`, `verify`, types `Run`, `Handlers`, `Seen`: the runs of the tool's schedules (`"schedules"` in `chest.json`) the Chest posts to its `/chest-schedules` at their times, verified, deduplicated by id |
-| `@argentic/chest-sdk/actions` | `handle`, `read`, `answer`, `Refused`, types `Call`, `Answer`, `Handlers`: the actions Perseus calls in a member's name (`"actions"` in `chest.json`), posted to the tool's `/chest-actions/<name>`, verified, with the member |
+| `@argentic/chest-sdk/actions` | `handle`, `read`, `answer`, `Refused`, types `Call`, `Answer`, `Handlers`, `Seen`: the actions Perseus calls in a member's name (`"actions"` in `chest.json`), posted to the tool's `/chest-actions/<name>`, verified, with the member, each call answered once |
 | `@argentic/chest-sdk/ai` | `chat`, `embed`, `models`, `usage`, types `Alias`, `Provider`, `ChatMessage`, `ChatTool`, `ToolChoice`, `ResponseFormat`, `ChatOptions`, `ChatResult`, `ChatChunk`, `ToolCall`, `ToolCallDelta`, `Usage`, `EmbedOptions`, `Embeddings`, `AiModel`, `AiUsage`: AI models through the Chest, on the owner's connectors, metered against the tool's monthly cap (capability `ai`) |
 | `@argentic/chest-sdk/realtime` | `publish`, `send`, `online`, `presence`, `channelPattern`, `eventPattern`, type `Present`: live updates of the members' pages, the Chest holding their connections (capability `realtime`, the key `realtime` of `chest.json`) |
 | `@argentic/chest-sdk/realtime/client` | `connect`, `peerEventPattern`, types `Live`, `Channel`, `Listener`, `EventInfo`, `PeerListener`, `RefusedListener`, `Present`, `ClosedReason`: **the browser's side**, the one module that runs in a page — it joins the tool's channels on the Chest and hears its feeds' rows and its events, apart from the other members' messages, and who is present; it tells the Chest which channel the member has on screen |
 | `@argentic/chest-sdk/database` | `databaseUrl()`: the address of the tool's own PostgreSQL database (capability `database`) |
 | `@argentic/chest-sdk/sealed` | `seal`, `sealMany`, `open`, `openMany`, `isSealed`, types `SealOptions`, `SealItem`, `OpenItem`: sensitive values the Chest seals under a key of the tool and opens again only for the member of a request — and only one holding a role the value was sealed for (capability `sealed`) |
-| `@argentic/chest-sdk/files` | `put`, `get`, `stat`, `list`, `move`, `delete`, `url`, `uploadUrl`, types `FileObject`, `FileData`, `FilePage`: the tool's private files (capability `files`), kept by the Chest, a 15-minute signed link to one (or to its thumbnail), and uploads straight from a member's or a visitor's browser |
+| `@argentic/chest-sdk/files` | `put`, `get`, `getStream`, `stat`, `list`, `move`, `delete`, `url`, `uploadUrl`, types `FileObject`, `FileData`, `FileStream`, `FilePage`: the tool's private files (capability `files`), kept by the Chest, read whole or as a stream, a 15-minute signed link to one (or to its thumbnail), and uploads straight from a member's or a visitor's browser |
 | `@argentic/chest-sdk/folders` | `list`, `files`, `get`, `url`, `put`, `uploadUrl`, `remove`, types `Asker`, `Level`, `Folder`, `FolderFile`, `FolderPage`, `FolderFileData`: the folders of Files — the company's storage — the owner gives the tool (capability `folders`), for the member of a request (what they also see) or for nobody (a schedule, an event), a 5-minute link to a document and uploads from a member's browser, on the Chest's documents host |
 | `@argentic/chest-sdk/errors` | `ChestError` (`code`, `status`), `CapabilityNotGranted` (403), `TooLarge` (413), `QuotaExceeded` (429), `RateLimited` (429), `StorageFull` (507), `Unavailable` (503), for sealed values and folders on a member's request `MemberRequired` (401), `NotAllowed` (403), `SealedInvalid` (400), `SealedLocked` (503), `SealedLost` (503), and for AI `AiCapReached` (402), `AiModelNotAllowed` (403), `AiRefused` (422), `AiUnavailable` (502, 503), type `AiUnavailableReason`: what the SDK throws when the Chest does not give what a tool asks |
-| `@argentic/chest-sdk/testing` | `signAssertion`, `withMember`, `fakeChest`, types `AssertionOptions`, `FakeChest`, `FakeChestOptions`, `FakeGroup`, `FakeFile`, `FakeFolder`, `FakeFolders`, `FakeFoldersOptions`, `FakeDocument`, `FakeDocumentOpen`, `FakeFormer`, `FakeNotification`, `FakeEvent`, `FakeEmits`, `FakeEmitted`, `FakeRun`, `FakeAi`, `FakeAiModel`, `FakeAiReply`, `FakeAiCall`, `FakeOpen`, `FakeRealtime`, `FakeRealtimeOptions`, `FakeChannelRule`, `FakeFeed`, `FakePublished`, `FakeSent`: for the tool's own tests only |
+| `@argentic/chest-sdk/testing` | `signAssertion`, `withMember`, `fakeChest`, types `AssertionOptions`, `FakeChest`, `FakeChestOptions`, `FakeGroup`, `FakeFile`, `FakeFolder`, `FakeFolders`, `FakeFoldersOptions`, `FakeDocument`, `FakeDocumentOpen`, `FakeFormer`, `FakeNotification`, `FakeEvent`, `FakeEmits`, `FakeEmitted`, `FakeRun`, `FakeCall`, `FakeAi`, `FakeAiModel`, `FakeAiReply`, `FakeAiCall`, `FakeOpen`, `FakeRealtime`, `FakeRealtimeOptions`, `FakeChannelRule`, `FakeFeed`, `FakePublished`, `FakeSent`: for the tool's own tests only |
 | `@argentic/chest-sdk` | all of the above but `realtime/client` and `testing`; `sealed`, `files`, `folders`, `members`, `notifications`, `events`, `schedules`, `actions`, `ai` and `realtime` as namespaces |
 
 ```ts
@@ -764,7 +764,9 @@ const month = await ai.usage();    // { month: "2026-09", spent, cap, resetsAt }
 - **`embed({model, input, dimensions?, member?})`** gives one vector per text,
   in the order given, and the input tokens and cost.
 - **`models()`** gives the aliases the tool declared that the owner mapped,
-  with their model, provider and prices; **`usage()`** the tool's month:
+  with their model, provider and prices — `provider` is a slug (`Provider`:
+  `"openrouter"` today, any other a Chest connects later: lowercase letters,
+  digits and dashes; compare it, do not switch over it as a closed list); **`usage()`** the tool's month:
   estimated euros spent, the cap in force, and when the month resets.
 
 **AI can stop at any time** — the month's budget spent, no connector, the
@@ -911,6 +913,7 @@ its own files only.
 import * as files from "@argentic/chest-sdk/files";
 await files.put("photos/cat.png", bytes, "image/png");       // Uint8Array or text
 const file = await files.get("photos/cat.png");              // {data, type, size} or null
+const big = await files.getStream("exports/2026.zip");       // {stream, type, size?} or null
 const info = await files.stat("photos/cat.png");             // {name, type, size, sha256, updated, width?, height?} or null
 const { files: page, next } = await files.list({ prefix: "photos/" }); // 1000 per page
 await files.move("photos/cat.png", "archive/cat.png");       // atomic; replaces archive/cat.png
@@ -939,6 +942,30 @@ that asks larger files is approved again:
 sending anything; the Chest holds the tool to its own bound (`TooLarge`).
 `put` and `get` carry the bytes through the tool's server: for large files,
 let the browser upload them itself.
+
+### A large file, as a stream
+
+`get` holds the whole file in memory. `getStream(name, {signal?})` gives it
+piece by piece — `stream` (a `ReadableStream` of bytes), its `type`, and its
+`size` when the Chest says it —, or `null` when the tool has none of that
+name:
+
+```ts
+const file = await files.getStream("exports/2026.zip", { signal: request.signal });
+if (!file) return new Response(null, { status: 404 });
+return new Response(file.stream, { headers: { "Content-Type": file.type } });
+```
+
+- **How long it may take**: the Chest answers within 120 seconds, like any
+  call. The stream then has no deadline as a whole — a long download is
+  never cut —: it ends with `Unavailable` only when the Chest sends nothing
+  for 30 seconds while the tool waits for the next piece. The time the tool
+  itself takes between two reads is not counted.
+- **`signal`** aborts the call or the stream, with its reason: pass the
+  request's, so that a member who leaves stops the download.
+- **The stream holds the request open**: read it to its end, cancel it
+  (`stream.cancel()`), or abort — a stream left unread keeps its connection
+  to the Chest.
 
 ### Uploads from a member's browser
 
@@ -1234,7 +1261,7 @@ export async function POST(request: Request) {
   const { status, body } = await actions.handle(request, {
     "add-task": async ({ input, member }) => ({ said: `Added “${await addTask(input, member)}”` }),
     tasks: async ({ member }) => ({ said: "Your open tasks", data: await openTasks(member) }),
-  });
+  }, { seen });
   return new Response(body, { status, headers: { "Content-Type": "application/json" } });
 }
 ```
@@ -1262,6 +1289,23 @@ export async function POST(request: Request) {
   Throw `new actions.Refused("invalid_input")` for an input the tool cannot
   take, `new actions.Refused("refused")` for what the member may not do;
   any other error answers 500.
+- **Once**: the Chest makes each call once, under an id of its own
+  (`call.id`, `act_…`), signed for 60 seconds, and never posts it again.
+  `handle(request, handlers, {seen?})` answers a call once: the same call
+  posted a second time — a replay — gets 409 `{"error": "replayed"}` and
+  its handler does not run, whether the first was answered by a sentence or
+  by a refusal, or still runs. A handler that throws anything but `Refused`
+  leaves the call unseen and `handle` throws: the same call may be handled
+  again while its signature holds. `seen` is the store of the calls
+  answered, as for `events` and `schedules` (`events.memorySeen` by
+  default: in the process, lost at a restart, not shared between two
+  processes of the tool; a table of the tool's for an action that must
+  never be done twice — the same table serves all three, the ids never
+  meet).
+- **`read(request)`** is the call of a request, verified, or `null`; for a
+  tool that routes calls itself. It remembers nothing: the same request
+  reads as the same call for as long as its signature holds, and the tool
+  refuses the ids it already answered itself.
 
 ## `realtime` — live updates of the members' pages
 
@@ -1434,7 +1478,7 @@ await chest.close();
 | `chest.emitted` | The events the tool emitted, `{id, type, data, subject?, key?, occurredAt, audience?, cause?}` in order, each checked as the Chest checks it: a type of `emits` (`invalid_type`), its declared fields of their kinds, members the tool has or had (`invalid_data`, 16 KiB at most: `too_large`), an audience of its members, former members, groups and any role (`invalid_audience`), `subject`, `key`, `occurredAt`, `cause` (`invalid_event`); a key used again answers its first event for the same content (kept once), `key_reused` for other content. `cause` is the event whose handler emitted it. Each answers `receivers: 0` |
 | `ai: {models?, reply?, cap?, unavailable?}` | The fake Chest's AI, deterministic and without any provider. `models`: the aliases the tool declared, `{alias, model, provider?, input?, output?}` (all four by default, `fake-default`…`fake-embedding`, provider `openrouter`, 1 and 2 USD per million tokens); another alias answers `model_not_allowed`. `reply(request)`: what a chat answers, given the wire request — a string, or `{text?, toolCalls?: {name, arguments, id?}[]}` (by default the last user message, echoed); streamed, it comes word by word, each tool call's arguments in two pieces, then the finish reason and the usage. Embeddings are unit vectors from a hash of each text (8 dimensions unless `dimensions`). Tokens count one per 4 characters; once the spending reaches `cap` (euros, 5 by default; 0 refuses at once) a call answers `cap_reached`. `unavailable` (`no_connector`, `provider_key_invalid`, `provider_unavailable`) makes chat and embeddings answer it. 60 requests a minute |
 | `chest.run(name, to, {id?, scheduledAt?, attempt?})` | Delivers a run of the schedule `name` (a new id, now and attempt 1 by default; name an id to deliver the same run twice) signed as the Chest signs it, to `to` — the tool's address (`POST <to>/chest-schedules`) or a function of a Web `Request` — and says the status it answered |
-| `chest.act(name, input, member, to)` | Calls the action `name` with `input` in the name of `member`, signed as the Chest signs it, to `to` — the tool's address (`POST <to>/chest-actions/<name>`) or a function of a Web `Request` — and says the status and the body (JSON) it answered |
+| `chest.act(name, input, member, to, {id?})` | Calls the action `name` with `input` in the name of `member`, signed as the Chest signs it, to `to` — the tool's address (`POST <to>/chest-actions/<name>`) or a function of a Web `Request` — and says the status and the body (JSON) it answered (a new id by default; name an id to post the same call twice, as a replay would) |
 | `chest.ai` | The tool's calls to AI, `{path, body}` in order (`body` null for a `GET`) |
 | `chest.acknowledged` | The erasures the tool acknowledged, each once |
 | `chest.opens` | The tool's opens of sealed values, `{member, opened, refused}` in order, as the Chest journals them |
@@ -1449,7 +1493,16 @@ await chest.close();
 The package version is `version` in `package.json` (semver), published by a
 tag `vX.Y.Z` (see `PUBLISHING.md`). Its MAJOR.MINOR is the version of the
 tool contract it is written for (`"chest"` in `chest.json`): 0.7.x for the
-contract 0.7. A new contract version is a new MINOR of the SDK.
+contract 0.7. A new contract version is a new MINOR of the SDK; between two
+contracts, a PATCH carries the fixes and what a tool gains without a newer
+Chest.
+
+0.7.1 after 0.7.0: `files.getStream` (a large file as a stream);
+`actions.handle` answers a call once and takes `{seen}` (a replay gets 409
+`replayed`; `testing`'s `chest.act` takes an id); the type `Provider` of
+`ai` is open — any slug, where it was `"openrouter"` alone: a `switch` that
+listed every provider needs a default —, and `models()` reads a provider
+it does not know instead of throwing `Unavailable`.
 
 ## What this repository is not
 
