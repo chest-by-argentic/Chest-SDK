@@ -16,10 +16,10 @@ const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const name = manifest.name;
 
 // What each subpath gives at run time (tool contract v2); the root gives them
-// all, sealed, files, folders, members, notifications, events, schedules, actions, ai and realtime as
+// all, sealed, files, folders, members, notifications, events, schedules, actions, ai, mail, payments and realtime as
 // namespaces, never testing.
 const expected = {
-  errors: ["AiCapReached", "AiModelNotAllowed", "AiRefused", "AiUnavailable", "CapabilityNotGranted", "ChestError", "MemberRequired", "NotAllowed", "QuotaExceeded", "RateLimited", "SealedInvalid", "SealedLocked", "SealedLost", "StorageFull", "TooLarge", "Unavailable"],
+  errors: ["AiCapReached", "AiModelNotAllowed", "AiRefused", "AiUnavailable", "CapabilityNotGranted", "ChestError", "MemberRequired", "NoConnector", "NotAllowed", "ProviderRefused", "QuotaExceeded", "RateLimited", "SealedInvalid", "SealedLocked", "SealedLost", "StorageFull", "TooLarge", "Unavailable"],
   member: ["groupIdPattern", "languagePattern", "member", "memberIdPattern", "timeZonePattern"],
   chest: ["chest"],
   database: ["databaseUrl"],
@@ -32,11 +32,13 @@ const expected = {
   schedules: ["handle", "verify"],
   actions: ["Refused", "answer", "handle", "read"],
   ai: ["chat", "embed", "models", "usage"],
+  mail: ["connected", "send"],
+  payments: ["checkout", "customerPortal", "status"],
   realtime: ["channelPattern", "eventPattern", "online", "presence", "publish", "send"],
   "realtime/client": ["connect", "peerEventPattern"],
   testing: ["fakeChest", "signAssertion", "withMember"],
 };
-const namespaces = ["sealed", "files", "folders", "members", "notifications", "events", "schedules", "actions", "ai", "realtime"];
+const namespaces = ["sealed", "files", "folders", "members", "notifications", "events", "schedules", "actions", "ai", "mail", "payments", "realtime"];
 const rootExports = [...Object.entries(expected).filter(([sub]) => !namespaces.includes(sub) && sub !== "testing" && sub !== "realtime/client").flatMap(([, names]) => names), ...namespaces].sort();
 
 const subpaths = Object.keys(manifest.exports).filter(key => key !== "./package.json");
@@ -171,7 +173,7 @@ try {
   step("type-check a TypeScript consumer");
   writeFileSync(join(consumer, "consumer.ts"), `import type { IncomingMessage } from "node:http";
 import * as sdk from "${name}";
-import { AiCapReached, AiModelNotAllowed, AiRefused, AiUnavailable, CapabilityNotGranted, ChestError, QuotaExceeded, RateLimited, TooLarge, Unavailable, type AiUnavailableReason } from "${name}/errors";
+import { AiCapReached, AiModelNotAllowed, AiRefused, AiUnavailable, CapabilityNotGranted, ChestError, NoConnector, ProviderRefused, QuotaExceeded, RateLimited, TooLarge, Unavailable, type AiUnavailableReason } from "${name}/errors";
 import { member, type Member } from "${name}/member";
 import { databaseUrl } from "${name}/database";
 import * as files from "${name}/files";
@@ -184,6 +186,10 @@ import type { Audience, BadgeCount, BadgeWrite, Delivery, Notice } from "${name}
 import * as events from "${name}/events";
 import type { EmitOptions, Emitted, Handlers, MemberErased, ReceivedEvent, Seen, ToolEvent } from "${name}/events";
 import * as ai from "${name}/ai";
+import * as mail from "${name}/mail";
+import * as payments from "${name}/payments";
+import type { Checkout, Session, Status } from "${name}/payments";
+import type { PaymentEvent } from "${name}/events";
 import type { AiModel, AiUsage, ChatChunk, ChatMessage, ChatResult, ChatTool, Embeddings, Provider } from "${name}/ai";
 import * as actions from "${name}/actions";
 import { fakeChest, signAssertion, withMember, type FakeAi, type FakeAiCall, type FakeChest, type FakeEmitted, type FakeEvent, type FakeNotification } from "${name}/testing";
@@ -222,6 +228,17 @@ export async function receive(request: Request, seen: Seen): Promise<[number, nu
 }
 export async function tellTools(options: EmitOptions): Promise<Emitted> {
   return sdk.events.emit("quote.accepted", { quote: "q-1", total: 12.5 }, { ...options, occurredAt: new Date() });
+}
+export async function sell(order: Checkout, to: string): Promise<[Session, Status, string, boolean]> {
+  try {
+    await mail.send({ to, subject: "Your order", text: "Thank you.", attachment: { name: "order.pdf", type: "application/pdf", content: new Uint8Array() } });
+  } catch (error) {
+    if (!(error instanceof NoConnector) && !(error instanceof ProviderRefused && error.said !== "")) throw error;
+  }
+  return [await payments.checkout(order), await sdk.payments.status(), (await payments.customerPortal("cus_x", "/chest")).url, await sdk.mail.connected()];
+}
+export async function paid(request: Request): Promise<number> {
+  return events.handle(request, { "payments.checkout.completed": e => void ((e satisfies PaymentEvent).data.paid && e.data.reference), "payments.invoice.failed": e => void e.data.invoice });
 }
 export async function think(messages: ChatMessage[], tools: ChatTool[], signal: AbortSignal): Promise<[ChatResult, string, Embeddings, AiModel[], AiUsage]> {
   const result: ChatResult = await ai.chat({ model: "default", messages, tools, toolChoice: "auto", responseFormat: { type: "json_object" }, maxTokens: 800, signal });
