@@ -82,7 +82,7 @@
       },
       {
         "key": "capabilities",
-        "rule": "What the tool uses of its Chest, each at most once, each approved as a permission: database (its own PostgreSQL), sealed (values it seals, which only its members open through it; every version of the tool then waits for the owner or an admin), files (its private files), members (who has the tool), members.email (their addresses; with members), members.groups (every group of the Chest, and which of those members are in each; with members), notifications (badges and inbox items), ai (AI models through the Chest; with the key ai), folders (the folders of Files, the company's storage, that the owner or an admin gives the tool after it is installed; with the key folders), realtime (live updates to its members' open pages; its channels in the key realtime).",
+        "rule": "What the tool uses of its Chest, each at most once, each approved as a permission: database (its own PostgreSQL), sealed (values it seals, which only its members open through it; every version of the tool then waits for the owner or an admin), files (its private files), members (who has the tool), members.email (their addresses; with members), members.groups (every group of the Chest, and which of those members are in each; with members), notifications (badges and inbox items), ai (AI models through the Chest; with the key ai), folders (the folders of Files, the company's storage, that the owner or an admin gives the tool after it is installed; with the key folders), realtime (live updates to its members' open pages; its channels in the key realtime), visitors (accounts for the tool's own public, held by the Chest: it signs them up and in on its own pages — /_chest/visitors/sign-in on the public host —, asserts who is signed in on each request of the public host, and tells the tool visitor.erased on /chest-events, which the tool acknowledges once it erased what it kept of the visitor; requires public), visitors.email (their addresses in the assertion; with visitors).",
         "example": [
           "database",
           "sealed",
@@ -93,7 +93,9 @@
           "notifications",
           "ai",
           "folders",
-          "realtime"
+          "realtime",
+          "visitors",
+          "visitors.email"
         ]
       },
       {
@@ -163,7 +165,7 @@
       },
       {
         "key": "emits",
-        "rule": "The events the tool tells the other tools of the Chest, by type: two to four dotted words of lowercase letters, digits and dashes (64 characters at most; never member.*, access.* nor folders.*), each {\"description\", \"data\"} — what happened in a sentence of 1 to 80 printable characters, and every field its data carries with its kind: id, text, number, boolean, time, date, member, members, ? after the kind for an optional field (camelCase names; {} for none). Data with any other field is refused, 16 KiB at most. Each type approved as a permission, with the tools it reaches; a type's data only grows from one version to the next: a field is never removed, retyped nor made optional — a new shape is a new type.",
+        "rule": "The events the tool tells the other tools of the Chest, by type: two to four dotted words of lowercase letters, digits and dashes (64 characters at most; never member.*, access.*, folders.* nor visitor.*), each {\"description\", \"data\"} — what happened in a sentence of 1 to 80 printable characters, and every field its data carries with its kind: id, text, number, boolean, time, date, member, members, ? after the kind for an optional field (camelCase names; {} for none). Data with any other field is refused, 16 KiB at most. Each type approved as a permission, with the tools it reaches; a type's data only grows from one version to the next: a field is never removed, retyped nor made optional — a new shape is a new type.",
         "example": {
           "task.done": {
             "description": "A task is done",
