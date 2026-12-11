@@ -5,11 +5,12 @@ import type { Duplex } from "node:stream";
 import type { Alias, Provider } from "./ai.js";
 import type { AiUnavailableReason } from "./errors.js";
 import { clockSkew, eventWindow, fieldNamePattern, fieldOf, instantOf, isAudience, isDeclaredData, isToolEventType, itemIdPattern, maxData, rolePattern } from "./eventrules.js";
-import type { ChestEvent, EmitAudience, FolderEvent, PaymentEvent, ToolEvent } from "./events.js";
+import type { ChestEvent, EmitAudience, FolderEvent, PaymentEvent, ToolEvent, VisitorEvent } from "./events.js";
 import { groupIdPattern, languagePattern, memberIdPattern, type Member } from "./member.js";
 import { forget } from "./members.js";
 import { actionChannel, eventChannel, json, object, scheduleChannel, sign, signClaims, type Channel } from "./signed.js";
 import { checkoutData, fakeConnectors, type FakeConnectors, type FakeConnectorsOptions } from "./testing-connectors.js";
+import { visitorIdPattern, type Visitor } from "./visitors.js";
 import { fakeFolders, type FakeFolders, type FakeFoldersOptions } from "./testing-folders.js";
 import { fakeRealtime, type FakeRealtime, type FakeRealtimeOptions } from "./testing-realtime.js";
 
@@ -18,7 +19,8 @@ export type { FakeDocument, FakeDocumentOpen, FakeFolder, FakeFolders, FakeFolde
 export type { FakeChannelRule, FakeFeed, FakePublished, FakeRealtime, FakeRealtimeOptions, FakeSent } from "./testing-realtime.js";
 
 // For a tool's own tests, never imported by its production code: a member's
-// assertion signed as the Chest signs it, and a Chest's API in the test's
+// assertion signed as the Chest signs it — and a visitor's, for a tool whose
+// public has accounts (signVisitor, withVisitor) —, and a Chest's API in the test's
 // process that answers members, groups, files (stat, move, links and
 // uploads — its members' and its visitors' —, which it serves and takes
 // itself as the team host and the public part would, on its own origin),
@@ -35,7 +37,7 @@ export type { FakeChannelRule, FakeFeed, FakePublished, FakeRealtime, FakeRealti
 // and kept in order) and realtime (the tool's publishes and sends, and the
 // Chest's side of its pages, which the browser client connects to) with the
 // Chest's bounds and errors; and that delivers an event — of the
-// members' lifecycle, or of another tool — or a run of a schedule to the
+// members' lifecycle, of its visitors, or of another tool — or a run of a schedule to the
 // tool, signed as the Chest signs them.
 //
 //   import { fakeChest, withMember } from "@argentic/chest-sdk/testing";
@@ -98,7 +100,8 @@ export type FakeOpen = { member: string; opened: number; refused: number };
 // addresses, members.groups to see every group, sealed to seal and open
 // values), the roles the tool declares (any role of the grammar a value is
 // sealed for, when not said), the events it receives (["member.*"] by default, [] to answer
-// an acknowledgment 403), the events the tool emits (chest.json "emits":
+// an acknowledgment 403 — unless it holds visitors, whose erasures it
+// always acknowledges), the events the tool emits (chest.json "emits":
 // none by default, which answers an emit 403), the files it keeps, the
 // folders of Files it gives (with the capability folders), its AI, its
 // connectors (with the capabilities mail and payments: both connected by
@@ -130,7 +133,7 @@ export type FakeChestOptions = {
 export type FakeEmits = { description: string; data: Record<string, string> };
 
 // An event for deliver: of the members' lifecycle, of the folders or of the
-// tool's payments, its type and data; or of
+// tool's payments or of its visitors ("visitor.erased"), its type and data; or of
 // another tool, told apart by its source (the publisher's name), its type,
 // data, subject (none by default) and audience ("all" by default, or the
 // members of this tool who may see it). Its id (a new evt_… by default) and
@@ -138,7 +141,7 @@ export type FakeEmits = { description: string; data: Record<string, string> };
 // twice. It is signed as given: an envelope the Chest would never send
 // makes handle() refuse it.
 export type FakeEvent =
-  | { [K in (ChestEvent | FolderEvent | PaymentEvent)["type"]]: { type: K; data: Extract<ChestEvent | FolderEvent | PaymentEvent, { type: K }>["data"]; id?: string; occurredAt?: string } }[(ChestEvent | FolderEvent | PaymentEvent)["type"]]
+  | { [K in (ChestEvent | FolderEvent | PaymentEvent | VisitorEvent)["type"]]: { type: K; data: Extract<ChestEvent | FolderEvent | PaymentEvent | VisitorEvent, { type: K }>["data"]; id?: string; occurredAt?: string } }[(ChestEvent | FolderEvent | PaymentEvent | VisitorEvent)["type"]]
   | { type: string; source: string; data: Record<string, unknown>; audience?: ToolEvent["audience"]; subject?: string; id?: string; occurredAt?: string };
 
 // An event the tool emitted, as the fake Chest took it: its id, type and
@@ -232,6 +235,34 @@ export function signAssertion(member: Member, options: AssertionOptions = {}): s
   }, token);
 }
 
+
+// signVisitor is the Chest-Visitor value the Chest's front would send for
+// that visitor on the tool's public part: HS256 under the key of the token,
+// for the tool, valid 60 seconds from when it is issued. The visitor is
+// signed as given: one the Chest would never send makes visitor() refuse
+// the assertion, as it refuses the Chest's.
+export function signVisitor(visitor: Visitor, options: AssertionOptions = {}): string {
+  const token = options.token ?? process.env["CHEST_TOKEN"];
+  const tool = options.tool ?? process.env["CHEST_TOOL"];
+  if (!token || !tool) throw new Error("signVisitor needs a token and a tool: start a fakeChest, or name them");
+  if (!visitorIdPattern.test(visitor.id)) throw new Error("signVisitor needs an identifier of the Chest's shape (vis_…)");
+  const iat = Math.floor((options.now ?? new Date()).getTime() / 1000);
+  return signClaims("Chest-Visitor v1", { iss: `https://${tool}.chest.test`, aud: tool, iat, exp: iat + 60, sub: visitor.id, verified: visitor.emailVerified, ...(visitor.email === undefined ? {} : { email: visitor.email }) }, token);
+}
+
+// withVisitor is the request of the public part carrying that visitor's
+// assertion, signed with the options of signVisitor: a new Web Request, or
+// the same Node request with its header set.
+export function withVisitor<R extends Request | IncomingMessage>(request: R, visitor: Visitor, options: AssertionOptions = {}): R {
+  const assertion = signVisitor(visitor, options);
+  if (request instanceof Request) {
+    const headers = new Headers(request.headers);
+    headers.set("Chest-Visitor", assertion);
+    return new Request(request, { headers }) as R;
+  }
+  (request as IncomingMessage).headers["chest-visitor"] = assertion;
+  return request;
+}
 
 // ticketOf makes the ticket of a member's request to open sealed values
 // (Chest-Opener), under the key of the fake Chest running; null when none
@@ -868,7 +899,7 @@ export async function fakeChest(options: FakeChestOptions = {}): Promise<FakeChe
 
   // The acknowledgment of an erasure the tool was told of (deliver).
   async function erasuresRoute(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
-    if (!receives.includes("member.*")) return send(response, 403, { error: "capability_not_granted" });
+    if (!receives.includes("member.*") && !capabilities.has("visitors")) return send(response, 403, { error: "capability_not_granted" });
     const done = /^\/erasures\/([^/]+)\/done$/u.exec(url.pathname);
     if (request.method !== "POST" || !done || url.search) return send(response, 404, { error: "not_found" });
     const id = done[1]!;
@@ -971,7 +1002,7 @@ export async function fakeChest(options: FakeChestOptions = {}): Promise<FakeChe
       const body = JSON.stringify({ id, type: event.type, source: event.source, occurredAt, ...(event.subject === undefined ? {} : { subject: event.subject }), audience: event.audience ?? "all", data: event.data });
       return status(post("/chest-events", eventChannel, id, body, to));
     }
-    if (event.type === "member.erased") erasures.add(event.data.erasure);
+    if (event.type === "member.erased" || event.type === "visitor.erased") erasures.add(event.data.erasure);
     return status(post("/chest-events", eventChannel, id, JSON.stringify({ id, type: event.type, occurredAt, data: event.data }), to));
   };
   chest.run = async (name, to, run = {}) => {

@@ -16,11 +16,12 @@ const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const name = manifest.name;
 
 // What each subpath gives at run time (tool contract v2); the root gives them
-// all, sealed, files, folders, members, notifications, events, schedules, actions, ai, mail, payments and realtime as
+// all, visitors, sealed, files, folders, members, notifications, events, schedules, actions, ai, mail, payments and realtime as
 // namespaces, never testing.
 const expected = {
   errors: ["AiCapReached", "AiModelNotAllowed", "AiRefused", "AiUnavailable", "CapabilityNotGranted", "ChestError", "MemberRequired", "NoConnector", "NotAllowed", "ProviderRefused", "QuotaExceeded", "RateLimited", "SealedInvalid", "SealedLocked", "SealedLost", "StorageFull", "TooLarge", "Unavailable"],
   member: ["groupIdPattern", "languagePattern", "member", "memberIdPattern", "timeZonePattern"],
+  visitors: ["accountPath", "signInPath", "signOutPath", "visitor", "visitorIdPattern"],
   chest: ["chest"],
   database: ["databaseUrl"],
   sealed: ["isSealed", "open", "openMany", "seal", "sealMany"],
@@ -36,9 +37,9 @@ const expected = {
   payments: ["checkout", "customerPortal", "status"],
   realtime: ["channelPattern", "eventPattern", "online", "presence", "publish", "send"],
   "realtime/client": ["connect", "peerEventPattern"],
-  testing: ["fakeChest", "signAssertion", "withMember"],
+  testing: ["fakeChest", "signAssertion", "signVisitor", "withMember", "withVisitor"],
 };
-const namespaces = ["sealed", "files", "folders", "members", "notifications", "events", "schedules", "actions", "ai", "mail", "payments", "realtime"];
+const namespaces = ["visitors", "sealed", "files", "folders", "members", "notifications", "events", "schedules", "actions", "ai", "mail", "payments", "realtime"];
 const rootExports = [...Object.entries(expected).filter(([sub]) => !namespaces.includes(sub) && sub !== "testing" && sub !== "realtime/client").flatMap(([, names]) => names), ...namespaces].sort();
 
 const subpaths = Object.keys(manifest.exports).filter(key => key !== "./package.json");
@@ -108,6 +109,7 @@ try {
     `const kept = chest.notifications.map(n => n.title);`,
     `const published = (await root.realtime.publish("everyone", "hello", { n: 1 })).seq;`,
     `const signed = modules[${JSON.stringify(name + "/member")}].member(testing.withMember(new Request("http://tool.test/chest"), chest.members[0]))?.id;`,
+    `const visiting = modules[${JSON.stringify(name + "/visitors")}].visitor(testing.withVisitor(new Request("http://tool.test/"), { id: "vis_" + "a".repeat(26), emailVerified: true }))?.id;`,
     `const told = [];`,
     `const said = (await root.ai.chat({ model: "default", messages: [{ role: "user", content: "Hi" }] })).text;`,
     `let streamed = "";`,
@@ -115,7 +117,7 @@ try {
     `const calls = chest.ai.map(c => c.path);`,
     `const answered = await chest.deliver({ type: "access.revoked", data: { id: chest.members[0].id } }, request => root.events.handle(request, { "access.revoked": e => { told.push(e.data.id); } }).then(status => new Response(null, { status })));`,
     `await chest.close();`,
-    `console.log(JSON.stringify({ names, sameClass: root.ChestError === errors.ChestError, sameFiles: root.files.put === modules[${JSON.stringify(name + "/files")}].put, sameMembers: root.members.list === modules[${JSON.stringify(name + "/members")}].list, sameAi: root.ai.chat === modules[${JSON.stringify(name + "/ai")}].chat, refused, nobody, listed, delivered, kept, published, signed, said, streamed, calls, answered, told }));`,
+    `console.log(JSON.stringify({ names, sameClass: root.ChestError === errors.ChestError, sameFiles: root.files.put === modules[${JSON.stringify(name + "/files")}].put, sameMembers: root.members.list === modules[${JSON.stringify(name + "/members")}].list, sameAi: root.ai.chat === modules[${JSON.stringify(name + "/ai")}].chat, refused, nobody, listed, delivered, kept, published, signed, visiting, said, streamed, calls, answered, told }));`,
   ].join("\n") + "\n";
   function verify(output, how) {
     const result = JSON.parse(output);
@@ -132,6 +134,7 @@ try {
     assert.equal(result.published, 1, `${how}: a live event published to a fake Chest`);
     assert.deepEqual([result.said, result.streamed, result.calls], ["Hi", "Hi there", ["/ai/chat", "/ai/chat"]], `${how}: a chat answered by a fake Chest, whole and streamed`);
     assert.equal(result.signed, "mbr_" + "a".repeat(26), `${how}: an assertion of the testing module reads as its member`);
+    assert.equal(result.visiting, "vis_" + "a".repeat(26), `${how}: an assertion of the testing module reads as its visitor`);
     assert.deepEqual([result.answered, result.told], [204, ["mbr_" + "a".repeat(26)]], `${how}: an event delivered by a fake Chest handled once`);
     for (const specifier of specifiers) console.log(`  ${specifier}: ${result.names[specifier].join(", ")}`);
   }

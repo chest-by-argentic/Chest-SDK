@@ -6,9 +6,10 @@ import { clockSkew, eventWindow, instantOf, isAudience, isToolEventType, itemIdP
 import { memberIdPattern } from "./member.js";
 import { forget } from "./members.js";
 import { delivery, eventChannel, instant, json, memorySeen, object, type Seen } from "./signed.js";
+import { visitorIdPattern } from "./visitors.js";
 
 // What the Chest tells a server tool, and what the tool tells other tools
-// of its Chest, on one route. Four kinds of events come to the tool's POST
+// of its Chest, on one route. These events come to the tool's POST
 // /chest-events, through its launcher only (never from the Internet),
 // signed for this tool:
 //
@@ -21,6 +22,9 @@ import { delivery, eventChannel, instant, json, memorySeen, object, type Seen } 
 // - what Stripe says of the payments it took (payments.checkout.completed,
 //   payments.invoice.paid…), for a tool whose chest.json declares
 //   "capabilities": ["payments"] — no "receives" needed; only its own;
+// - the erasure of an account of its public (visitor.erased), for a tool
+//   whose chest.json declares "capabilities": ["visitors"] — no "receives"
+//   needed: a tool that has visitors is always told, and must answer;
 // - events between tools: those another tool of the Chest emits
 //   ("quote.accepted"), for a tool whose chest.json "receives" names their
 //   type, once the owner approved the link between the two tools.
@@ -30,6 +34,7 @@ import { delivery, eventChannel, instant, json, memorySeen, object, type Seen } 
 //   export async function POST(request: Request) {
 //     return new Response(null, { status: await events.handle(request, {
 //       "member.erased": async e => { await anonymise(e.data.id); await events.acknowledgeErasure(e.data.erasure); },
+//       "visitor.erased": async e => { await forgetVisitor(e.data.id); await events.acknowledgeErasure(e.data.erasure); },
 //       "access.revoked": e => unassign(e.data.id),
 //       "quote.accepted": e => createProject(e.data, e.audience),
 //     }, { seen }) });
@@ -48,7 +53,7 @@ import { delivery, eventChannel, instant, json, memorySeen, object, type Seen } 
 // tool out of sync (it reconciles by listing its members, members.list, at
 // its next start) and a tool event is kept as a failed delivery an admin
 // may send again. Every member event also empties what members.lookup keeps.
-// The Chest's own events (members, folders, payments) carry no source: a
+// The Chest's own events (members, folders, payments, visitors) carry no source: a
 // tool never emits one of their types.
 
 // What changed of a member the tool sees; "email" only with members.email;
@@ -85,6 +90,13 @@ export type PaymentSubscription = { [K in "payments.subscription.updated" | "pay
 // A period of a subscription the tool made was paid, or its payment failed:
 // the invoice and its amount in the currency's smallest unit.
 export type PaymentInvoice = { [K in "payments.invoice.paid" | "payments.invoice.failed"]: { id: string; type: K; occurredAt: string; data: { invoice: string; subscription: string; customer: string; amount: number; currency: string } } }["payments.invoice.paid" | "payments.invoice.failed"];
+
+// An account of the tool's public was deleted — by its visitor, by the
+// owner of the Chest, or because it was never used —: delete or anonymise
+// what the tool keeps under that visitor's id before deadline, then
+// acknowledgeErasure(erasure). The Chest tells it again every few days
+// until the tool does, and shows the owner what is late.
+export type VisitorErased = { id: string; type: "visitor.erased"; occurredAt: string; data: { id: string; erasure: string; deadline: string } };
 // An event of the members' lifecycle, told apart by its type.
 export type ChestEvent = MemberUpdated | AccessRevoked | MemberRemoved | MemberErased;
 export type ChestEventType = ChestEvent["type"];
@@ -94,6 +106,10 @@ export type FolderEventType = FolderEvent["type"];
 // An event of the payments the tool took through the Chest.
 export type PaymentEvent = PaymentCheckout | PaymentSubscription | PaymentInvoice;
 export type PaymentEventType = PaymentEvent["type"];
+
+// An event of the accounts of the tool's public.
+export type VisitorEvent = VisitorErased;
+export type VisitorEventType = VisitorEvent["type"];
 
 // An event another tool of the Chest told (emit): its id ("evt_…", the same
 // on every delivery of it), its type, the tool that told it (source, stamped
@@ -106,21 +122,21 @@ export type PaymentEventType = PaymentEvent["type"];
 // rule). Read data defensively: a publisher's later version may add fields.
 export type ToolEvent = { id: string; type: string; source: string; occurredAt: string; subject?: string; audience: "all" | string[]; data: Record<string, unknown> };
 // What a delivery carries: an event of the members' lifecycle, of the
-// folders of Files, of the tool's payments, or of a tool.
-export type ReceivedEvent = ChestEvent | FolderEvent | PaymentEvent | ToolEvent;
+// folders of Files, of the tool's payments, of the tool's visitors, or of a tool.
+export type ReceivedEvent = ChestEvent | FolderEvent | PaymentEvent | VisitorEvent | ToolEvent;
 
 // The type of an event between tools as a handler is keyed: dotted words.
 export type ToolEventType = `${string}.${string}`;
 // What handle() calls for an event of type K: the event of the members'
-// lifecycle, of the folders or of the payments of that type, or a tool
-// event.
-export type Handler<K extends string> = (event: K extends ChestEventType ? Extract<ChestEvent, { type: K }> : K extends FolderEventType ? Extract<FolderEvent, { type: K }> : K extends PaymentEventType ? Extract<PaymentEvent, { type: K }> : ToolEvent) => void | Promise<void>;
+// lifecycle, of the folders, of the payments or of the visitors of that
+// type, or a tool event.
+export type Handler<K extends string> = (event: K extends ChestEventType ? Extract<ChestEvent, { type: K }> : K extends FolderEventType ? Extract<FolderEvent, { type: K }> : K extends PaymentEventType ? Extract<PaymentEvent, { type: K }> : K extends VisitorEventType ? Extract<VisitorEvent, { type: K }> : ToolEvent) => void | Promise<void>;
 // What handle() calls for each type — a member type ("access.revoked"), a
-// folders type ("folders.file.added") or a payments type
-// ("payments.checkout.completed"), given its own event, or a type of
-// another tool ("quote.accepted"), given a
+// folders type ("folders.file.added"), a payments type
+// ("payments.checkout.completed") or a visitors type ("visitor.erased"),
+// given its own event, or a type of another tool ("quote.accepted"), given a
 // ToolEvent; a type left out is accepted and ignored.
-export type Handlers<K extends ToolEventType = ChestEventType | FolderEventType | PaymentEventType | ToolEventType> = { [P in K]?: Handler<P> };
+export type Handlers<K extends ToolEventType = ChestEventType | FolderEventType | PaymentEventType | VisitorEventType | ToolEventType> = { [P in K]?: Handler<P> };
 
 // Where handle() remembers the ids of the events already handled (Seen), and
 // memorySeen, which keeps them in this process: shared with schedules.
@@ -166,7 +182,7 @@ function paymentEvent(type: string, data: Record<string, unknown>): PaymentEvent
 // chestEvent reads the envelope of an event of the Chest (its four keys):
 // the event when it is one this SDK reads, known false for a type of a
 // later Chest, null for one its type cannot say.
-function chestEvent(e: Record<string, unknown>, id: string): { event: ChestEvent | FolderEvent | PaymentEvent; known: true } | { known: false } | null {
+function chestEvent(e: Record<string, unknown>, id: string): { event: ChestEvent | FolderEvent | PaymentEvent | VisitorEvent; known: true } | { known: false } | null {
   if (Object.keys(e).length !== 4 || typeof e["type"] !== "string" || !instant(e["occurredAt"])) return null;
   const data = object(e["data"]);
   if (!data) return null;
@@ -179,8 +195,14 @@ function chestEvent(e: Record<string, unknown>, id: string): { event: ChestEvent
     const told = paymentEvent(e["type"], data);
     return told === undefined ? { known: false } : told ? { known: true, event: { ...base, type: e["type"], data: told } as PaymentEvent } : null;
   }
-  if (typeof data["id"] !== "string" || !memberIdPattern.test(data["id"])) return null;
   const keys = Object.keys(data).sort().join(",");
+  if (e["type"] === "visitor.erased") {
+    if (keys !== "deadline,erasure,id" || typeof data["id"] !== "string" || !visitorIdPattern.test(data["id"]) || typeof data["erasure"] !== "string" || !erasureIdPattern.test(data["erasure"]) || !instant(data["deadline"])) return null;
+    return { known: true, event: { ...base, type: "visitor.erased", data: { id: data["id"], erasure: data["erasure"], deadline: data["deadline"] as string } } };
+  }
+  // A type of the visitors of a later Chest, as any later type below.
+  if (typeof e["type"] === "string" && e["type"].startsWith("visitor.")) return { known: false };
+  if (typeof data["id"] !== "string" || !memberIdPattern.test(data["id"])) return null;
   switch (e["type"]) {
     case "member.updated": {
       const changed = data["changed"];
@@ -262,7 +284,7 @@ export async function handle<K extends ToolEventType>(request: IncomingMessage |
     if (handler) await handling.run(event.id, () => handler(event));
   } else {
     // A member changed or left: what lookup kept of them is stale.
-    if (!event.type.startsWith("folders.") && !event.type.startsWith("payments.")) forget();
+    if (!event.type.startsWith("folders.") && !event.type.startsWith("payments.") && !event.type.startsWith("visitor.")) forget();
     if (handler) await handler(event);
   }
   await seen.add(event.id);
@@ -342,11 +364,11 @@ export async function emit(type: string, data: Record<string, unknown>, options:
 }
 
 // acknowledgeErasure tells the Chest the tool deleted or anonymised what it
-// kept of the person of that erasure (member.erased): the owner sees it done.
-// Acknowledging again is harmless. Errors: ChestError erasure_not_found
-// (404, an erasure this tool was not told of), invalid_id (400),
-// CapabilityNotGranted (403: the version does not receive member events),
-// Unavailable.
+// kept of the person of that erasure (member.erased, visitor.erased): the
+// owner sees it done. Acknowledging again is harmless. Errors: ChestError
+// erasure_not_found (404, an erasure this tool was not told of), invalid_id
+// (400), CapabilityNotGranted (403: the version neither receives member
+// events nor has visitors), Unavailable.
 export async function acknowledgeErasure(erasure: string): Promise<void> {
   if (typeof erasure !== "string" || !erasureIdPattern.test(erasure)) throw new ChestError("invalid_id", 400, "invalid erasure identifier");
   const response = await ask("events", "POST", `/erasures/${erasure}/done`);
