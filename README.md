@@ -1,6 +1,6 @@
 # Chest SDK
 
-`@argentic/chest-sdk` is what a server tool (tool contract 0.7) embeds to talk
+`@argentic/chest-sdk` is what a server tool (tool contract 0.8) embeds to talk
 with its Chest: the member the Chest asserts on a request, the Chest itself
 (its organization, time zone and language, and where the tool is
 reached), the other members who have the tool, the address of the tool's own
@@ -131,7 +131,7 @@ the archive it is given, and needs no network and no Chest. Details:
 [`contract/README.md`](contract/README.md#check-a-repository).
 
 `chest.json` names the version of the contract the tool is written for,
-`"chest": "0.7"` — the MAJOR.MINOR of this SDK. A Chest older than that
+`"chest": "0.8"` — the MAJOR.MINOR of this SDK. A Chest older than that
 refuses the tool with “This tool needs a newer version of your Chest”;
 up to its own version, a key it does not know is refused, never ignored.
 
@@ -1492,10 +1492,14 @@ await chest.close();
 
 The package version is `version` in `package.json` (semver), published by a
 tag `vX.Y.Z` (see `PUBLISHING.md`). Its MAJOR.MINOR is the version of the
-tool contract it is written for (`"chest"` in `chest.json`): 0.7.x for the
-contract 0.7. A new contract version is a new MINOR of the SDK; between two
+tool contract it is written for (`"chest"` in `chest.json`): 0.8.x for the
+contract 0.8. A new contract version is a new MINOR of the SDK; between two
 contracts, a PATCH carries the fixes and what a tool gains without a newer
 Chest.
+
+0.8.0 after 0.7.1: the contract 0.8 — a tool may be built on Python
+(`"runtime": "python"`, its `requirements.txt` a lock) —, and the Python
+client `chest_sdk` for it (see “Python” below).
 
 0.7.1 after 0.7.0: `files.getStream` (a large file as a stream);
 `actions.handle` answers a call once and takes `{seen}` (a replay gets 409

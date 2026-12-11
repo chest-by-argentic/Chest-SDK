@@ -1,5 +1,5 @@
 // The package root: every published module a tool's server code uses (tool
-// contract 0.7). Each one is also its own subpath (@argentic/chest-sdk/member,
+// contract 0.8). Each one is also its own subpath (@argentic/chest-sdk/member,
 // /chest, /database, /sealed, /files, /folders, /members, /notifications,
 // /events, /schedules, /actions, /ai, /realtime, /errors), which pulls in
 // nothing else. The sealed, files, folders, members, notifications, events,

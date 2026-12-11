@@ -6,7 +6,7 @@ Content-Security-Policy it adds. The SDK (`../README.md`) is the other half:
 what a running tool calls.
 
 <!-- contract:version -->
-Version **0.7** — `"chest": "0.7"`, the SDK 0.7.x.
+Version **0.8** — `"chest": "0.8"`, the SDK 0.8.x.
 <!-- /contract:version -->
 
 **One source.** The rules below are the Chest's own code: the tables and
@@ -47,7 +47,8 @@ Refused: manifest
 Exit status 0 when the Chest would take it, 1 when it would refuse it, 2
 when it could not be checked (not a Git repository). The reason is the word
 the Chest's own pages say it with: `no_manifest`, `no_package`, `no_lock`,
-`manifest`, `newer_chest`, `migrations`, `node_modules`, `link`, `tree`,
+`no_requirements`, `no_project`, `requirements`, `manifest`, `newer_chest`,
+`migrations`, `node_modules`, `venv`, `pycache`, `link`, `tree`,
 `picture`, `too_large`, `archive`. Perseus, the Chest's build agent, runs the
 same code on its drafts.
 
@@ -69,7 +70,7 @@ could be a permission nobody approved.
 
 | Key | | Rule | Example |
 |---|---|---|---|
-| `chest` | required | The version of the tool contract the tool is written for, "MAJOR.MINOR" — the SDK's MAJOR.MINOR. A Chest serves every version up to its own; an older Chest refuses the tool before reading anything else: "This tool needs a newer version of your Chest". Grammar: `^(0\|[1-9][0-9]{0,2})\.(0\|[1-9][0-9]{0,2})$`. | `"0.7"` |
+| `chest` | required | The version of the tool contract the tool is written for, "MAJOR.MINOR" — the SDK's MAJOR.MINOR. A Chest serves every version up to its own; an older Chest refuses the tool before reading anything else: "This tool needs a newer version of your Chest". Grammar: `^(0\|[1-9][0-9]{0,2})\.(0\|[1-9][0-9]{0,2})$`. | `"0.8"` |
 | `name` | required | The tool's name and the label of its address: a lowercase letter, then up to 47 lowercase letters, digits or dashes; never login, node, documents, nor a name ending in -chest. Whoever installs the tool may give it another address. Grammar: `^[a-z][a-z0-9-]{0,47}$`. | `"tasks"` |
 | `title` |  | Shown in lists: 1 to 48 printable characters. | `"Tasks"` |
 | `description` |  | Shown in the catalogue: 1 to 160 printable characters. | `"The team's tasks, by project."` |
@@ -91,12 +92,12 @@ could be a permission nobody approved.
 | `actions` |  | What Perseus may read and do in the tool, 1 to 16, by name: one to three words of lowercase letters and digits joined by dashes (48 characters at most), each {"description", "input", "changes"} — what it does in a sentence a member reads in Perseus's proposal, 1 to 80 printable characters; every field of its input with its kind: id, text, number, boolean, time, date, member, members, document, amount, ? after the kind for an optional field (camelCase names, up to 16; {} for none), a document being a link to a document of Files the member may read, which the tool opens once, an amount {"value": "240.00", "currency": "GBP"} (ISO 4217); "changes", false for an action that only reads, which Perseus calls by itself, true for one Perseus only proposes and the member's Confirm calls. The Chest posts {"input": {…}} (64 KiB at most) to POST /chest-actions/<name>, signed (Chest-Action) and in the member's name (Chest-Member), with an input of exactly that shape, and waits 10 seconds for {"said", "data"}: the sentence Perseus shows, and what a read returns (64 KiB at most). Each action approved as a permission. | `{"add-task":{"description":"Add a task","input":{"title":"text","due":"date?","document":"document?"},"changes":true},"tasks":{"description":"List my open tasks","input":{},"changes":false}}` |
 | `schedules` |  | Work the tool does by itself at set times, 1 to 8: each {"name", "cron"} — a name of its own (^[a-z][a-z0-9-]{0,31}$) and a five-field cron line (minute hour day month weekday: numbers, *, ranges, lists and steps, one space apart, Sunday 0 or 7, no names nor macros) read on the wall clock of the Chest's time zone, its runs 15 minutes apart at least. Each run is posted, signed, to POST /chest-schedules, the tool woken if it sleeps, and answered within 5 minutes. Each schedule approved as a permission; running by itself is what is approved. | `[{"name":"morning","cron":"30 7 * * 1-5"}]` |
 | `network` |  | The hosts the server reaches on the Internet, 1 to 32, none covered by another: a host name, *.domain for every name under it, or * alone for any host. Each approved as a permission. Without it, the tool reaches nothing. | `["api.example.com","*.example.org"]` |
-| `env` |  | The names of the variables the tool expects, 1 to 32 distinct: never PORT, HOME, PATH, HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY, nor a name starting with CHEST_, NODE_, NPM_. Whoever runs the tool sets their values in the Chest, never in the code. Grammar: `^[A-Z_][A-Z0-9_]{0,63}$`. | `["TASKS_MAIL_FROM"]` |
+| `env` |  | The names of the variables the tool expects, 1 to 32 distinct: never PORT, HOME, PATH, HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY, nor a name starting with CHEST_, NODE_, NPM_, PYTHON, PIP_. Whoever runs the tool sets their values in the Chest, never in the code. Grammar: `^[A-Z_][A-Z0-9_]{0,63}$`. | `["TASKS_MAIL_FROM"]` |
 | `build` | required | How the Chest builds and starts the tool: fixed commands run as argument vectors, never through a shell. | `{"runtime":"node","install":"npm ci","command":"npm run build","start":"npm start","port":3000,"static":["/_next/static/"]}` |
-| `build.runtime` | required | "node": the Chest's pinned Node image. | `"node"` |
-| `build.install` | required | "npm ci": exactly what package-lock.json says, which is required at the root. | `"npm ci"` |
-| `build.command` |  | The build, "npm run <script>"; none without it. Grammar: `^[a-z0-9][a-z0-9:_-]{0,63}$`. | `"npm run build"` |
-| `build.start` |  | "npm start" or "npm run <script>". Grammar: `^[a-z0-9][a-z0-9:_-]{0,63}$`. | `"npm start"` |
+| `build.runtime` | required | "node" or "python": the Chest's pinned Node image, or its pinned Python image. "python" came with the contract 0.8: its manifest declares "chest": "0.8" or later. | `"node"` |
+| `build.install` | required | For Node, "npm ci": exactly what package-lock.json says, which is required at the root beside package.json. For Python, "pip install -r requirements.txt": exactly what requirements.txt says, required at the root and read as a lock — each line one requirement pinned by == (or a wheel kept under vendor/) with its --hash=sha256:… values, as pip-compile --generate-hashes or uv pip compile --generate-hashes write it; no option but --require-hashes, no URL, no editable or nested file. Installed with --require-hashes from built wheels only, into the tool's own virtual environment. Neither node_modules, .venv nor __pycache__ is taken from the source. | `"npm ci"` |
+| `build.command` |  | The build, none without it: for Node "npm run <script>", the script ^[a-z0-9][a-z0-9:_-]{0,63}$; for Python "python -m <module>", the module ^[a-zA-Z_][a-zA-Z0-9_]{0,63}(\.[a-zA-Z_][a-zA-Z0-9_]{0,63}){0,7}$. | `"npm run build"` |
+| `build.start` |  | For Node "npm start" or "npm run <script>"; for Python "python -m <module>", a module of the tool that serves HTTP on 127.0.0.1 at PORT. Scripts and modules as for build.command. | `"npm start"` |
 | `build.port` | required | The port the server listens on, 1024 to 65535; the Chest sets PORT to it. | `3000` |
 | `build.static` |  | The path prefixes of built files, served as they are on both hosts: up to 4, each "/…/" (/_next/static/ without it); never /chest/, /_chest/, /chest-events/, /chest-schedules/ or /chest-actions/. | `["/_next/static/"]` |
 <!-- /contract:keys -->
@@ -110,18 +111,29 @@ version in service.
 ## The repository
 
 <!-- contract:source -->
-- At the root: `chest.json`, `package.json`, `package-lock.json`.
+- At the root, for a tool built on `node`: `chest.json`, `package.json`, `package-lock.json`.
+- At the root, for a tool built on `python`: `chest.json`, `requirements.txt`.
 - At most 32 MiB compressed, 256 MiB and 20,000 files and directories unpacked.
-- Refused: node_modules, anywhere: the Chest installs the dependencies from package-lock.json.
+- Refused: node_modules, .venv and __pycache__, anywhere: the Chest installs the dependencies from the lock (package-lock.json, or the hashed requirements.txt), into an environment of its own.
+- Refused: a requirements.txt of a Python tool that is not a lock: see build.install.
 - Refused: a symbolic or hard link, a device, a socket or a pipe.
 - Refused: .git, and a Dockerfile, Containerfile, .dockerignore or .containerignore directory at the root.
 - Refused: extended attributes, and a path that leaves the tree.
 <!-- /contract:source -->
 
-The Chest builds with `npm ci`, then `build.command`, and starts
-`build.start`, as argument vectors in its pinned Node image, without network
-at run time but the hosts `network` declares. The container's root is
-read-only: store files through the SDK's `files`, data in the database.
+The Chest builds with `build.install`, then `build.command`, and starts
+`build.start`, as argument vectors in the pinned image of `build.runtime` —
+Node or Python —, without network at run time but the hosts `network`
+declares. The container's root is read-only: store files through the SDK's
+`files`, data in the database.
+
+A tool built on **Python** (`"runtime": "python"`, since the contract 0.8)
+is installed from its `requirements.txt` alone, read as a lock: built wheels
+only, each held to a SHA-256 the file names, into a virtual environment of
+the tool (`.venv`, made by the Chest). The Chest's client for Python,
+`chest_sdk` ([`python/`](../python/README.md)), is one of them: a wheel the
+tool keeps under `vendor/`. An older Chest, which knows no Python, answers
+`newer_chest`.
 
 A version is put in service once it is **ready**: `GET /chest`, asked by
 nobody (no member, no session, redirects not followed), answers 2xx, 3xx,
