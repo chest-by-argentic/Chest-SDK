@@ -8,7 +8,7 @@ import { forget } from "./members.js";
 import { delivery, eventChannel, instant, json, memorySeen, object, type Seen } from "./signed.js";
 
 // What the Chest tells a server tool, and what the tool tells other tools
-// of its Chest, on one route. Two kinds of events come to the tool's POST
+// of its Chest, on one route. Four kinds of events come to the tool's POST
 // /chest-events, through its launcher only (never from the Internet),
 // signed for this tool:
 //
@@ -18,6 +18,9 @@ import { delivery, eventChannel, instant, json, memorySeen, object, type Seen } 
 // - the documents of the folders of Files it is given (folders.file.added,
 //   folders.file.removed), for a tool whose chest.json declares
 //   "capabilities": ["folders"] — no "receives" needed;
+// - what Stripe says of the payments it took (payments.checkout.completed,
+//   payments.invoice.paid…), for a tool whose chest.json declares
+//   "capabilities": ["payments"] — no "receives" needed; only its own;
 // - events between tools: those another tool of the Chest emits
 //   ("quote.accepted"), for a tool whose chest.json "receives" names their
 //   type, once the owner approved the link between the two tools.
@@ -45,8 +48,8 @@ import { delivery, eventChannel, instant, json, memorySeen, object, type Seen } 
 // tool out of sync (it reconciles by listing its members, members.list, at
 // its next start) and a tool event is kept as a failed delivery an admin
 // may send again. Every member event also empties what members.lookup keeps.
-// The Chest's own events (members, folders) carry no source: a tool never
-// emits one of their types.
+// The Chest's own events (members, folders, payments) carry no source: a
+// tool never emits one of their types.
 
 // What changed of a member the tool sees; "email" only with members.email;
 // "language" and "timeZone": the language the Chest speaks to them and the
@@ -68,12 +71,29 @@ export type FolderEventFile = { id: string; name: string; type: string; size: nu
 export type FolderFileAdded = { id: string; type: "folders.file.added"; occurredAt: string; data: { folder: string; file: FolderEventFile } };
 // A document was removed to Recently removed.
 export type FolderFileRemoved = { id: string; type: "folders.file.removed"; occurredAt: string; data: { folder: string; file: FolderEventFile } };
+// What became of a Checkout page the tool made (payments.checkout): the
+// session, the tool's reference for it ("" when it gave none), whether it
+// is paid, its total in the currency's smallest unit, and the Stripe
+// customer and subscription it made ("" for none). completed: the customer
+// went through the page — paid, or with a delayed payment method (a bank
+// debit) not yet: then paid or failed tells which; expired: they never did.
+export type PaymentCheckout = { [K in "payments.checkout.completed" | "payments.checkout.paid" | "payments.checkout.failed" | "payments.checkout.expired"]: { id: string; type: K; occurredAt: string; data: { session: string; reference: string; mode: "payment" | "subscription"; paid: boolean; amount: number; currency: string; customer: string; subscription: string; email: string } } }["payments.checkout.completed" | "payments.checkout.paid" | "payments.checkout.failed" | "payments.checkout.expired"];
+// A subscription the tool made changed (updated: Stripe's status of it —
+// active, past_due, canceled… — and whether it ends with the period paid)
+// or is over (ended).
+export type PaymentSubscription = { [K in "payments.subscription.updated" | "payments.subscription.ended"]: { id: string; type: K; occurredAt: string; data: { subscription: string; customer: string; status: string; ending: boolean } } }["payments.subscription.updated" | "payments.subscription.ended"];
+// A period of a subscription the tool made was paid, or its payment failed:
+// the invoice and its amount in the currency's smallest unit.
+export type PaymentInvoice = { [K in "payments.invoice.paid" | "payments.invoice.failed"]: { id: string; type: K; occurredAt: string; data: { invoice: string; subscription: string; customer: string; amount: number; currency: string } } }["payments.invoice.paid" | "payments.invoice.failed"];
 // An event of the members' lifecycle, told apart by its type.
 export type ChestEvent = MemberUpdated | AccessRevoked | MemberRemoved | MemberErased;
 export type ChestEventType = ChestEvent["type"];
 // An event of the documents of the folders of Files the tool is given.
 export type FolderEvent = FolderFileAdded | FolderFileRemoved;
 export type FolderEventType = FolderEvent["type"];
+// An event of the payments the tool took through the Chest.
+export type PaymentEvent = PaymentCheckout | PaymentSubscription | PaymentInvoice;
+export type PaymentEventType = PaymentEvent["type"];
 
 // An event another tool of the Chest told (emit): its id ("evt_…", the same
 // on every delivery of it), its type, the tool that told it (source, stamped
@@ -86,19 +106,21 @@ export type FolderEventType = FolderEvent["type"];
 // rule). Read data defensively: a publisher's later version may add fields.
 export type ToolEvent = { id: string; type: string; source: string; occurredAt: string; subject?: string; audience: "all" | string[]; data: Record<string, unknown> };
 // What a delivery carries: an event of the members' lifecycle, of the
-// folders of Files, or of a tool.
-export type ReceivedEvent = ChestEvent | FolderEvent | ToolEvent;
+// folders of Files, of the tool's payments, or of a tool.
+export type ReceivedEvent = ChestEvent | FolderEvent | PaymentEvent | ToolEvent;
 
 // The type of an event between tools as a handler is keyed: dotted words.
 export type ToolEventType = `${string}.${string}`;
 // What handle() calls for an event of type K: the event of the members'
-// lifecycle or of the folders of that type, or a tool event.
-export type Handler<K extends string> = (event: K extends ChestEventType ? Extract<ChestEvent, { type: K }> : K extends FolderEventType ? Extract<FolderEvent, { type: K }> : ToolEvent) => void | Promise<void>;
-// What handle() calls for each type — a member type ("access.revoked") or
-// a folders type ("folders.file.added"), given its own event, or a type of
+// lifecycle, of the folders or of the payments of that type, or a tool
+// event.
+export type Handler<K extends string> = (event: K extends ChestEventType ? Extract<ChestEvent, { type: K }> : K extends FolderEventType ? Extract<FolderEvent, { type: K }> : K extends PaymentEventType ? Extract<PaymentEvent, { type: K }> : ToolEvent) => void | Promise<void>;
+// What handle() calls for each type — a member type ("access.revoked"), a
+// folders type ("folders.file.added") or a payments type
+// ("payments.checkout.completed"), given its own event, or a type of
 // another tool ("quote.accepted"), given a
 // ToolEvent; a type left out is accepted and ignored.
-export type Handlers<K extends ToolEventType = ChestEventType | FolderEventType | ToolEventType> = { [P in K]?: Handler<P> };
+export type Handlers<K extends ToolEventType = ChestEventType | FolderEventType | PaymentEventType | ToolEventType> = { [P in K]?: Handler<P> };
 
 // Where handle() remembers the ids of the events already handled (Seen), and
 // memorySeen, which keeps them in this process: shared with schedules.
@@ -120,10 +142,31 @@ function folderEvent(data: Record<string, unknown>): FolderFileAdded["data"] | n
   return { folder: data["folder"], file: { id, name, type, size } };
 }
 
+// paymentEvent reads the data of an event of the tool's payments, by its
+// type: null for data that is not its type's, undefined for a type of a
+// later Chest.
+const text = (data: Record<string, unknown>, ...names: string[]): boolean => names.every(n => typeof data[n] === "string" && (data[n] as string).length <= 512);
+const cents = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+function paymentEvent(type: string, data: Record<string, unknown>): PaymentEvent["data"] | null | undefined {
+  const keys = Object.keys(data).sort().join(",");
+  switch (type) {
+    case "payments.checkout.completed": case "payments.checkout.paid": case "payments.checkout.failed": case "payments.checkout.expired":
+      if (keys !== "amount,currency,customer,email,mode,paid,reference,session,subscription" || !text(data, "session", "reference", "currency", "customer", "subscription", "email") || data["session"] === "" || (data["mode"] !== "payment" && data["mode"] !== "subscription") || typeof data["paid"] !== "boolean" || !cents(data["amount"])) return null;
+      return data as PaymentCheckout["data"];
+    case "payments.subscription.updated": case "payments.subscription.ended":
+      if (keys !== "customer,ending,status,subscription" || !text(data, "subscription", "customer", "status") || data["subscription"] === "" || typeof data["ending"] !== "boolean") return null;
+      return data as PaymentSubscription["data"];
+    case "payments.invoice.paid": case "payments.invoice.failed":
+      if (keys !== "amount,currency,customer,invoice,subscription" || !text(data, "invoice", "subscription", "customer", "currency") || data["invoice"] === "" || !cents(data["amount"])) return null;
+      return data as PaymentInvoice["data"];
+  }
+  return undefined;
+}
+
 // chestEvent reads the envelope of an event of the Chest (its four keys):
 // the event when it is one this SDK reads, known false for a type of a
 // later Chest, null for one its type cannot say.
-function chestEvent(e: Record<string, unknown>, id: string): { event: ChestEvent | FolderEvent; known: true } | { known: false } | null {
+function chestEvent(e: Record<string, unknown>, id: string): { event: ChestEvent | FolderEvent | PaymentEvent; known: true } | { known: false } | null {
   if (Object.keys(e).length !== 4 || typeof e["type"] !== "string" || !instant(e["occurredAt"])) return null;
   const data = object(e["data"]);
   if (!data) return null;
@@ -131,6 +174,10 @@ function chestEvent(e: Record<string, unknown>, id: string): { event: ChestEvent
   if (e["type"] === "folders.file.added" || e["type"] === "folders.file.removed") {
     const told = folderEvent(data);
     return told ? { known: true, event: { ...base, type: e["type"], data: told } } : null;
+  }
+  if (e["type"].startsWith("payments.")) {
+    const told = paymentEvent(e["type"], data);
+    return told === undefined ? { known: false } : told ? { known: true, event: { ...base, type: e["type"], data: told } as PaymentEvent } : null;
   }
   if (typeof data["id"] !== "string" || !memberIdPattern.test(data["id"])) return null;
   const keys = Object.keys(data).sort().join(",");
@@ -215,7 +262,7 @@ export async function handle<K extends ToolEventType>(request: IncomingMessage |
     if (handler) await handling.run(event.id, () => handler(event));
   } else {
     // A member changed or left: what lookup kept of them is stale.
-    if (!event.type.startsWith("folders.")) forget();
+    if (!event.type.startsWith("folders.") && !event.type.startsWith("payments.")) forget();
     if (handler) await handler(event);
   }
   await seen.add(event.id);

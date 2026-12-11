@@ -1,7 +1,7 @@
 {
   "name": "@argentic/chest-sdk",
   "version": "0.7.0",
-  "description": "The client a Chest server tool embeds: the member the Chest asserts on a request, the Chest itself (its organization, time zone and language, and where the tool is reached), who else has the tool, the tool's own database, its sealed values, its private files, the folders of Files it is given, badges and notifications inside the Chest, the events of its members' lifecycle and between tools, the runs of its schedules, AI models through the Chest, live updates of its members' pages (and their browser client), a fake Chest for its tests \u2014 and the tool contract, published in its repository (chest check is @argentic/chest-check).",
+  "description": "The client a Chest server tool embeds: the member the Chest asserts on a request, the Chest itself (its organization, time zone and language, and where the tool is reached), who else has the tool, the tool's own database, its sealed values, its private files, the folders of Files it is given, badges and notifications inside the Chest, the events of its members' lifecycle and between tools, the runs of its schedules, AI models through the Chest, mail and payments through the company's own mail provider and Stripe account, live updates of its members' pages (and their browser client), a fake Chest for its tests \u2014 and the tool contract, published in its repository (chest check is @argentic/chest-check).",
   "keywords": [
     "chest",
     "argentic",
@@ -18,6 +18,9 @@
     "actions",
     "ai",
     "llm",
+    "mail",
+    "payments",
+    "stripe",
     "sealed",
     "realtime"
   ],
@@ -92,6 +95,14 @@
       "types": "./dist/src/ai.d.ts",
       "default": "./dist/src/ai.js"
     },
+    "./mail": {
+      "types": "./dist/src/mail.d.ts",
+      "default": "./dist/src/mail.js"
+    },
+    "./payments": {
+      "types": "./dist/src/payments.d.ts",
+      "default": "./dist/src/payments.js"
+    },
     "./sealed": {
       "types": "./dist/src/sealed.d.ts",
       "default": "./dist/src/sealed.js"
@@ -127,10 +138,14 @@
     "client/src/eventrules.ts",
     "client/src/schedules.ts",
     "client/src/ai.ts",
+    "client/src/connectors.ts",
+    "client/src/mail.ts",
+    "client/src/payments.ts",
     "client/src/sealed.ts",
     "client/src/realtime.ts",
     "client/src/realtime-client.ts",
     "client/src/testing.ts",
+    "client/src/testing-connectors.ts",
     "client/src/testing-realtime.ts"
   ],
   "publishConfig": {
