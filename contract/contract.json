@@ -248,7 +248,7 @@
       {
         "key": "build.runtime",
         "required": true,
-        "rule": "\"node\" or \"python\": the Chest's pinned Node or Python runtime image.",
+        "rule": "\"node\": the Chest's pinned Node image.",
         "example": "node"
       },
       {

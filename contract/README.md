@@ -93,7 +93,7 @@ could be a permission nobody approved.
 | `network` |  | The hosts the server reaches on the Internet, 1 to 32, none covered by another: a host name, *.domain for every name under it, or * alone for any host. Each approved as a permission. Without it, the tool reaches nothing. | `["api.example.com","*.example.org"]` |
 | `env` |  | The names of the variables the tool expects, 1 to 32 distinct: never PORT, HOME, PATH, HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY, nor a name starting with CHEST_, NODE_, NPM_. Whoever runs the tool sets their values in the Chest, never in the code. Grammar: `^[A-Z_][A-Z0-9_]{0,63}$`. | `["TASKS_MAIL_FROM"]` |
 | `build` | required | How the Chest builds and starts the tool: fixed commands run as argument vectors, never through a shell. | `{"runtime":"node","install":"npm ci","command":"npm run build","start":"npm start","port":3000,"static":["/_next/static/"]}` |
-| `build.runtime` | required | "node" or "python": the Chest's pinned Node or Python runtime image. | `"node"` |
+| `build.runtime` | required | "node": the Chest's pinned Node image. | `"node"` |
 | `build.install` | required | "npm ci": exactly what package-lock.json says, which is required at the root. | `"npm ci"` |
 | `build.command` |  | The build, "npm run <script>"; none without it. Grammar: `^[a-z0-9][a-z0-9:_-]{0,63}$`. | `"npm run build"` |
 | `build.start` |  | "npm start" or "npm run <script>". Grammar: `^[a-z0-9][a-z0-9:_-]{0,63}$`. | `"npm start"` |
