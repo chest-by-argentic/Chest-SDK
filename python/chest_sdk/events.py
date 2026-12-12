@@ -308,7 +308,7 @@ def emit(
     CapabilityNotGranted (403: the version emits nothing), Unavailable (the
     event may or may not be told: emit again with the same key)."""
     if not is_tool_event_type(type):
-        raise ChestError("invalid_type", 400, "a type is two to four dotted lowercase words (quote.accepted), not member.*, access.* nor folders.*")
+        raise ChestError("invalid_type", 400, "a type is two to four dotted lowercase words (quote.accepted), not member.*, access.*, folders.*, payments.* nor visitor.*")
     if not isinstance(data, Mapping):
         raise ChestError("invalid_data", 400, "data is an object of the fields the type declares")
     try:

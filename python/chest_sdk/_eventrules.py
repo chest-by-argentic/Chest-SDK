@@ -17,12 +17,12 @@ from .member import GROUP_ID, MEMBER_ID
 
 # A type: two to four dotted segments of lowercase letters, digits and
 # dashes, each starting with a letter, 64 characters at most; member.*,
-# access.* and folders.* are the Chest's own.
+# access.*, folders.*, payments.* and visitor.* are the Chest's own.
 _TYPE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*){1,3}")
 
 
 def is_tool_event_type(value: object) -> bool:
-    return isinstance(value, str) and len(value) <= 64 and _TYPE.fullmatch(value) is not None and not value.startswith(("member.", "access.", "folders."))
+    return isinstance(value, str) and len(value) <= 64 and _TYPE.fullmatch(value) is not None and not value.startswith(("member.", "access.", "folders.", "payments.", "visitor."))
 
 
 # An identifier of the publisher's own: the "id" kind of a field, an

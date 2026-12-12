@@ -71,8 +71,10 @@ try {
     assert.ok(shipped.includes(target.slice(2)), `export target missing from the package: ${target}`);
   }
 
-  // The runtime client stays small: the checker is its own package.
-  assert.ok(packed.size < 256 * 1024, `${name} packs ${packed.size} bytes: the runtime client must stay small`);
+  // The runtime client stays small: the checker — its 1.8 MiB of
+  // WebAssembly — is its own package. The bound follows the modules (three
+  // more with the contract 0.8: mail, payments, visitors), never the checker.
+  assert.ok(packed.size < 320 * 1024, `${name} packs ${packed.size} bytes: the runtime client must stay small`);
   step("npm pack @argentic/chest-check");
   const [checkPacked] = JSON.parse(run(npm, ["pack", "--json", "--pack-destination", work], join(root, "check")).replace(/^[^[]*/su, ""));
   console.log(`${checkPacked.filename}: ${checkPacked.files.length} files, ${checkPacked.size} bytes (unpacked ${checkPacked.unpackedSize})`);

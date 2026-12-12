@@ -329,7 +329,7 @@ function audienceOf(given: EmitAudience): Audience {
 // nothing), Unavailable (the event may or may not be told: emit again with
 // the same key).
 export async function emit(type: string, data: Record<string, unknown>, options: EmitOptions = {}): Promise<Emitted> {
-  if (!isToolEventType(type)) throw new ChestError("invalid_type", 400, "a type is two to four dotted lowercase words (quote.accepted), not member.*, access.* nor folders.*");
+  if (!isToolEventType(type)) throw new ChestError("invalid_type", 400, "a type is two to four dotted lowercase words (quote.accepted), not member.*, access.*, folders.*, payments.* nor visitor.*");
   if (!object(data)) throw new ChestError("invalid_data", 400, "data is an object of the fields the type declares");
   let size: number;
   try {

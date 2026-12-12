@@ -258,6 +258,9 @@ class EventsTest(unittest.TestCase):
         late = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=73)
         cases: list[tuple[str, int, Any]] = [
             ("invalid_type", 400, lambda: events.emit("member.updated", {})),
+            ("invalid_type", 400, lambda: events.emit("folders.file.added", {})),
+            ("invalid_type", 400, lambda: events.emit("payments.checkout.paid", {})),
+            ("invalid_type", 400, lambda: events.emit("visitor.erased", {})),
             ("invalid_type", 400, lambda: events.emit("done", {})),
             ("invalid_type", 400, lambda: events.emit("task.archived", {})),
             ("invalid_data", 400, lambda: events.emit("task.done", {"task": "t-1"})),

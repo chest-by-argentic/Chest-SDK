@@ -270,9 +270,12 @@ What to know:
   request when the tool holds `visitors.email` and needs it at that moment
   (a receipt to send through a connector), never copy it into the tool's
   database as an identity.
-- **`emailVerified` is not always true.** Where the Chest mails for the
-  tool, a visitor signs in with a code sent to their address, and every
-  account is proven. In a Chest that sends no mail for the tool, accounts
+- **`emailVerified` is not always true.** Once the owner of the Chest
+  connected a mail provider (Settings → Connectors), the Chest itself
+  mails a visitor a code to sign in, and every account made then is
+  proven. The tool needs nothing more than `visitors` for it: not the
+  capability `mail`, and these codes are none of the mails the tool may
+  send in a day. In a Chest without a mail provider, accounts
   are made with a password alone and nobody proved the address: do not
   treat it as that person's (no order history matched by address, no
   invitation accepted on its strength). If the address is proven later, the
@@ -1768,9 +1771,18 @@ contract 0.8. A new contract version is a new MINOR of the SDK; between two
 contracts, a PATCH carries the fixes and what a tool gains without a newer
 Chest.
 
-0.8.0 after 0.7.1: the contract 0.8 — a tool may be built on Python
-(`"runtime": "python"`, its `requirements.txt` a lock) —, and the Python
-client `chest_sdk` for it (see “Python” below).
+0.8.0 after 0.7.1: the contract 0.8, in three parts. A tool may be built
+on Python (`"runtime": "python"`, its `requirements.txt` a lock), with the
+Python client `chest_sdk` for it (see “Python” below). A tool sends mail and
+takes payments through the company's own mail provider and Stripe account
+(capabilities `mail` and `payments`: the modules `mail` and `payments`, the
+events `payments.*`, the errors `NoConnector` and `ProviderRefused`). A
+public tool has accounts for its own public, held by the Chest
+(capabilities `visitors` and `visitors.email`: the module `visitors`, the
+event `visitor.erased`). `payments.*` and `visitor.*` join the families a
+tool never emits. A tool written for 0.7 needs no change; one that asks
+for `mail`, `payments`, `visitors` or the Python runtime declares
+`"chest": "0.8"`.
 
 0.7.1 after 0.7.0: `files.getStream` (a large file as a stream);
 `actions.handle` answers a call once and takes `{seen}` (a replay gets 409
@@ -1782,11 +1794,21 @@ it does not know instead of throwing `Unavailable`.
 ## Python
 
 A tool written in Python (`"runtime": "python"`, contract 0.8) embeds
-`chest_sdk`, in [`python/`](python/README.md): the same contract — member,
-chest, database, members, notifications, events, schedules, actions,
-errors, testing — with the standard library alone, vendored into the tool
-as a hashed wheel. It is released with this package, under the same
-version.
+`chest_sdk`, in [`python/`](python/README.md): the same contract with the
+standard library alone, vendored into the tool as a hashed wheel. It is
+released with this package, under the same version.
+
+It has the modules `member`, `chest`, `database`, `members`,
+`notifications`, `events`, `schedules`, `actions`, `errors` and `testing`.
+It does **not** have `files`, `folders`, `sealed`, `ai`, `realtime`,
+`mail`, `payments` nor `visitors`: a Python tool that declares one of
+those capabilities calls the Chest's API itself, as this page describes
+each call, and reads the `Chest-Visitor` header itself. The events it has
+no reader for — `folders.*`, `payments.*`, `visitor.erased` — are verified
+and answered `204` without a handler; a Python tool that holds `visitors`
+must still erase what it kept and acknowledge each erasure
+(`events.acknowledge_erasure(erasure)`, `POST /erasures/{erasure}/done`), or the Chest tells it again and shows
+the owner what is late.
 
 ## What this repository is not
 
@@ -1806,7 +1828,7 @@ npm ci
 npm test               # build dist/, compile the tests into build/, check that
                        # contract/README.md says what contract.json says, run them,
                        # then check/'s (the chest command)
-npm run check:package  # npm pack both packages, the SDK under 200 KiB, install into a
+npm run check:package  # npm pack both packages, the SDK under 320 KiB, install into a
                        # temp project, run chest check, import every subpath from Node
                        # and through esbuild, type-check a TS consumer
 ```

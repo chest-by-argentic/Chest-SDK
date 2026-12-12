@@ -194,8 +194,10 @@ export async function GET(request: Request) {
   link to `signInPath(returnTo)` and `accountPath(returnTo)`.
 - Key the tool's rows by `visitor.id` (`vis_…`), never by an address; ask
   `visitors.email` only when the tool must show or use the address.
-- `emailVerified` is false in a Chest that sends no mail for the tool: an
-  unproven address is not that person's.
+- `emailVerified` is false for an account made in a Chest whose owner
+  connected no mail provider: an unproven address is not that person's.
+  With one connected the Chest mails the sign-in codes itself — never ask
+  the capability `mail` for that.
 - Sign out from a page of the tool:
   `fetch(signOutPath, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })`.
 - Always handle `visitor.erased` and acknowledge it: the owner sees a tool
@@ -641,8 +643,10 @@ Everything this guide says holds, with Python's names: `member(request)`
 (`chest_sdk.member`) returns `None` for anyone the Chest did not assert;
 `events.handle`, `schedules.handle` and `actions.handle` take the headers and
 the body's bytes exactly as received; ids are what the tool stores. The
-Python client does not cover files, folders, sealed values, AI nor realtime
-yet.
+Python client does not cover files, folders, sealed values, AI, realtime,
+mail, payments nor visitors yet: a Python tool that declares one calls the
+Chest's API itself, and one that holds `visitors` reads `Chest-Visitor` and
+acknowledges `visitor.erased` itself.
 
 ## Contributing to this package
 

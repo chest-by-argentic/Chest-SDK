@@ -26,11 +26,15 @@ with the same bounds and the same errors.
 ## What it does not cover yet
 
 The tool's files (`files`), the company's folders (`folders`), sealed values
-(`sealed`), AI models (`ai`) and live updates (`realtime`) exist in the
-TypeScript client only. A Python tool that declares those capabilities
-reaches the Chest's API itself (`README.md` at the root describes each call);
-events of the folders (`folder.*`) are verified and answered `204`, without
-a handler.
+(`sealed`), AI models (`ai`), live updates (`realtime`), mail (`mail`),
+payments (`payments`) and the accounts of the tool's public (`visitors`)
+exist in the TypeScript client only. A Python tool that declares those
+capabilities reaches the Chest's API itself (`README.md` at the root
+describes each call) and reads the `Chest-Visitor` header itself; the
+events of the folders (`folders.*`), of the payments (`payments.*`) and of
+the visitors (`visitor.erased`) are verified and answered `204`, without a
+handler — a tool that holds `visitors` still erases what it kept and
+acknowledges each erasure (`events.acknowledge_erasure(erasure)`, `POST /erasures/{erasure}/done`).
 
 ## Install
 
