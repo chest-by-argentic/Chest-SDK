@@ -30,7 +30,7 @@ const parts = {
     ...contract.manifest.keys.map(k => `| ${code(k.key)} | ${k.required ? "required" : ""} | ${cell(k.rule)}${k.pattern ? ` Grammar: ${code(cell(k.pattern))}.` : ""} | ${code(cell(JSON.stringify(k.example)))} |`),
   ].join("\n"),
   source: () => [
-    `- At the root: ${contract.source.required.map(code).join(", ")}.`,
+    ...Object.entries(contract.source.required).map(([runtime, files]) => `- At the root, for a tool built on ${code(runtime)}: ${files.map(code).join(", ")}.`),
     `- At most ${size(contract.source.maxArchiveBytes)} compressed, ${size(contract.source.maxExpandedBytes)} and ${contract.source.maxEntries.toLocaleString("en")} files and directories unpacked.`,
     ...contract.source.refused.map(r => `- Refused: ${r}.`),
   ].join("\n"),

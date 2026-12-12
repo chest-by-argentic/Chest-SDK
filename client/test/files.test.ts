@@ -182,12 +182,14 @@ test("getStream gives a file piece by piece, with its type and its size; null wi
 });
 
 test("a long download is never cut: a stream has no deadline as a whole", async () => {
-  // The Chest sends for 600 ms, four times the 150 ms it has to answer and
-  // the 150 ms it may stay silent: every piece comes.
-  flow = { pieces: 13, every: 50 };
-  const { response, body } = await open("files", "/files/exports/long.zip", { deadline: 150, stall: 150 });
+  // The Chest sends for a second, more than three times the 300 ms it has
+  // to answer and twice the 400 ms it may stay silent: every piece comes.
+  // The pieces are 50 ms apart, so a busy machine may hold one back 350 ms
+  // before the silence is taken for the Chest's.
+  flow = { pieces: 20, every: 50 };
+  const { response, body } = await open("files", "/files/exports/long.zip", { deadline: 300, stall: 400 });
   assert.equal(response.status, 200);
-  assert.equal((await all(body!)).length, 13 * piece.length);
+  assert.equal((await all(body!)).length, 20 * piece.length);
   assert.equal(ended, 0);
 });
 

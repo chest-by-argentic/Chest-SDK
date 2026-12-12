@@ -62,7 +62,7 @@ test("emit sends the event and answers its id; the fake Chest keeps it", async (
 test("emit refuses before sending what the Chest would refuse", async () => {
   // No Chest: what reached it would be CapabilityNotGranted.
   {
-    for (const type of ["quote", "Quote.accepted", "quote.accepted.", "a.b.c.d.e", "member.joined", "access.granted", "quote.1accepted", "q".repeat(60) + ".done"]) {
+    for (const type of ["quote", "Quote.accepted", "quote.accepted.", "a.b.c.d.e", "member.joined", "access.granted", "folders.file.added", "payments.checkout.paid", "visitor.erased", "quote.1accepted", "q".repeat(60) + ".done"]) {
       await assert.rejects(events.emit(type, data), refused("invalid_type"), type);
     }
     await assert.rejects(events.emit("quote.accepted", [] as unknown as Record<string, unknown>), refused("invalid_data"));

@@ -11,10 +11,19 @@ import { archive, check, main, run } from "../src/cli.js";
 const made: string[] = [];
 after(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
 const manifest = { chest: "0.4", name: "tasks", roles: ["manager", "member"], capabilities: ["database"], build: { runtime: "node", install: "npm ci", start: "npm start", port: 3000 } };
-function repository(files: Record<string, string>, commit = true): string {
+const node = { "chest.json": JSON.stringify(manifest), "package.json": `{"name":"tasks","scripts":{"start":"node server.mjs"}}`, "package-lock.json": `{"lockfileVersion":3}`, "server.mjs": "" };
+// The same tool written in Python: its lock is requirements.txt, each
+// requirement held to its hashes.
+const python = {
+  "chest.json": JSON.stringify({ ...manifest, chest: "0.8", build: { runtime: "python", install: "pip install -r requirements.txt", start: "python -m tasks", port: 3000 } }),
+  "requirements.txt": `psycopg==3.3.10 \\\n    --hash=sha256:${"a".repeat(64)}\nvendor/chest_sdk-0.8.0-py3-none-any.whl --hash=sha256:${"b".repeat(64)}\n`,
+  "vendor/chest_sdk-0.8.0-py3-none-any.whl": "wheel",
+  "tasks/__main__.py": "",
+};
+function repository(files: Record<string, string>, commit = true, base: Record<string, string> = node): string {
   const dir = mkdtempSync(join(tmpdir(), "chest-tool-"));
   made.push(dir);
-  const all: Record<string, string> = { "chest.json": JSON.stringify(manifest), "package.json": `{"name":"tasks","scripts":{"start":"node server.mjs"}}`, "package-lock.json": `{"lockfileVersion":3}`, "server.mjs": "", ...files };
+  const all: Record<string, string> = { ...base, ...files };
   for (const [name, body] of Object.entries(all)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), body);
@@ -30,7 +39,7 @@ function repository(files: Record<string, string>, commit = true): string {
 
 test("the Chest's verdict on a repository it would take: what the tool is and asks", async () => {
   const verdict = await check(repository({ "migrations/0001_tasks.sql": "create table tasks (id serial primary key);" }));
-  assert.deepEqual(verdict, { checker: "0.7", ok: true, contract: "0.4", name: "tasks", roles: ["manager", "member"], permissions: ["database"], migrations: 1 });
+  assert.deepEqual(verdict, { checker: "0.8", ok: true, contract: "0.4", name: "tasks", roles: ["manager", "member"], permissions: ["database"], migrations: 1 });
 });
 
 test("a migration that breaks the version before it is taken, with a warning; the contract step is not", async () => {
@@ -79,6 +88,32 @@ test("each refusal says why in the Chest's word", async () => {
   }
 });
 
+test("a tool written in Python: taken with its hashed requirements, refused in the Chest's word without", async () => {
+  const verdict = await check(repository({ "migrations/0001_tasks.sql": "create table tasks (id serial primary key);" }, true, python));
+  assert.deepEqual({ ok: verdict.ok, contract: verdict.contract, name: verdict.name, permissions: verdict.permissions }, { ok: true, contract: "0.8", name: "tasks", permissions: ["database"] });
+  const { ["requirements.txt"]: lock, ...unlocked } = python;
+  for (const [base, files, reason] of [
+    [unlocked, {}, "no_requirements"],
+    // Not a lock: a version that floats, a requirement without its hash, an index of its own.
+    [python, { "requirements.txt": "psycopg>=3\n" }, "requirements"],
+    [python, { "requirements.txt": "psycopg==3.3.10\n" }, "requirements"],
+    [python, { "requirements.txt": "--index-url https://example.test/simple\n" + lock }, "requirements"],
+    // A wheel the lock names and the repository does not hold.
+    [python, { "requirements.txt": `vendor/other-1.0.0-py3-none-any.whl --hash=sha256:${"c".repeat(64)}\n` }, "requirements"],
+    // Python came with the contract 0.8: an older Chest must say it is too old, so a tool written for less is refused.
+    [python, { "chest.json": JSON.stringify({ ...JSON.parse(python["chest.json"]), chest: "0.7" }) }, "manifest"],
+    [python, { "chest.json": JSON.stringify({ ...JSON.parse(python["chest.json"]), build: { runtime: "python", install: "pip install flask", start: "python -m tasks", port: 3000 } }) }, "manifest"],
+    [python, { "chest.json": JSON.stringify({ ...JSON.parse(python["chest.json"]), build: { runtime: "python", install: "pip install -r requirements.txt", start: "python app.py", port: 3000 } }) }, "manifest"],
+    // What the Chest makes itself is never taken from the source.
+    [python, { ".venv/pyvenv.cfg": "home = /usr/bin\n" }, "venv"],
+    [python, { "tasks/__pycache__/main.cpython-314.pyc": "" }, "pycache"],
+  ] as [Record<string, string>, Record<string, string>, string][]) {
+    const refused = await check(repository(files, true, base));
+    assert.equal(refused.ok, false, JSON.stringify(files));
+    assert.equal(refused.reason, reason, JSON.stringify(files));
+  }
+});
+
 test("the contract it runs is the one this package publishes", async () => {
   const { status, output } = await run(["-contract"], Buffer.alloc(0));
   assert.equal(status, 0);
@@ -91,7 +126,7 @@ test("the command: its exit status, its words, and outside a repository", async 
   const dir = repository({});
   let printed = "";
   assert.equal(await main(["check", dir], text => { printed += text; }), 0);
-  assert.match(printed, /^OK: the Chest \(tool contract 0\.7\) would take tasks/u);
+  assert.match(printed, /^OK: the Chest \(tool contract 0\.8\) would take tasks/u);
   printed = "";
   assert.equal(await main(["check", dir, "--json"], text => { printed += text; }), 0);
   assert.equal(JSON.parse(printed).ok, true);
@@ -105,6 +140,6 @@ test("the command: its exit status, its words, and outside a repository", async 
   assert.equal(await main(["deploy"], () => {}), 2);
   printed = "";
   assert.equal(await main(["--version"], text => { printed += text; }), 0);
-  assert.match(printed, /^0\.7\.\d+\n$/u);
+  assert.match(printed, /^0\.8\.\d+\n$/u);
   assert.ok(archive(dir).length > 0);
 });

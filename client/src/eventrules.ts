@@ -8,11 +8,12 @@ import { groupIdPattern, memberIdPattern } from "./member.js";
 
 // A type: two to four dotted segments of lowercase letters, digits and
 // dashes, each starting with a letter, 64 characters at most; member.*,
-// access.* and folders.* are the Chest's own (the members' lifecycle, the
-// documents of the folders of Files).
+// access.*, folders.*, payments.* and visitor.* are the Chest's own (the
+// members' lifecycle, the documents of the folders of Files, the payments
+// taken through its Stripe connector, the accounts of a tool's public).
 const typePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*){1,3}$/u;
 export const isToolEventType = (value: unknown): value is string =>
-  typeof value === "string" && value.length <= 64 && typePattern.test(value) && !value.startsWith("member.") && !value.startsWith("access.") && !value.startsWith("folders.");
+  typeof value === "string" && value.length <= 64 && typePattern.test(value) && !value.startsWith("member.") && !value.startsWith("access.") && !value.startsWith("folders.") && !value.startsWith("payments.") && !value.startsWith("visitor.");
 
 // An identifier of the publisher's own: the "id" kind of a field, an
 // event's subject and its idempotency key.
