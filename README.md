@@ -1,6 +1,6 @@
 # Chest SDK
 
-`@argentic/chest-sdk` is what a server tool (tool contract 0.7) embeds to talk
+`@argentic/chest-sdk` is what a server tool (tool contract 0.8) embeds to talk
 with its Chest: the member the Chest asserts on a request, the Chest itself
 (its organization, time zone and language, and where the tool is
 reached), the other members who have the tool, the address of the tool's own
@@ -22,31 +22,34 @@ Node 22 or later. ESM only, compiled JavaScript with its type declarations.
 ## Imports
 
 Each module is its own subpath and pulls in nothing else; the root gives them
-all, with the sealed, files, folders, members, notifications, events,
-schedules, actions, ai and realtime APIs as the namespaces `sealed`, `files`,
-`folders`, `members`, `notifications`, `events`, `schedules`, `actions`, `ai` and
+all, with the visitors, sealed, files, folders, members, notifications, events,
+schedules, actions, ai, mail, payments and realtime APIs as the namespaces `visitors`, `sealed`, `files`,
+`folders`, `members`, `notifications`, `events`, `schedules`, `actions`, `ai`, `mail`, `payments` and
 `realtime` (the browser
 client and the testing module are not in the root).
 
 | Import | Gives |
 |---|---|
 | `@argentic/chest-sdk/member` | `member(request)`, type `Member`: the member of a request on the team host of a server tool, with the language the Chest speaks to them and the zone they work in, read from the `Chest-Member` assertion and verified; `null` without a valid assertion. `memberIdPattern`, `groupIdPattern`, `languagePattern`, `timeZonePattern`: the grammars of the identifiers (`mbr_…`, `grp_…`), of a language and of a zone |
+| `@argentic/chest-sdk/visitors` | `visitor(request)`, `signInPath`, `accountPath`, `signOutPath`, `visitorIdPattern`, type `Visitor`: the accounts of the tool's own public, kept by the Chest (capability `visitors`, their address with `visitors.email`) — who is signed in on a request of the public part, read from the `Chest-Visitor` assertion and verified, and where the tool sends a visitor to sign in, on the Chest's own page |
 | `@argentic/chest-sdk/chest` | `chest`, type `Chest`: the Chest the tool runs in — `chest.organization.name`, `chest.timeZone`, `chest.language`, `chest.today()` — and where the tool is reached — `chest.tool.teamUrl`, `chest.tool.publicUrl` —, the same for every member, on a request or outside one |
 | `@argentic/chest-sdk/members` | `list`, `get`, `lookup`, `groups.list`, `forget`, types `MemberPage`, `Lookup`, `FormerMember`, `Group`: the members who have the tool (capability `members`, their addresses with `members.email`, every group of the Chest with `members.groups`) |
 | `@argentic/chest-sdk/notifications` | `notify`, `broadcast`, `withdraw`, `badge.set`, `badge.setMany`, types `Notice`, `Words`, `Audience`, `Delivery`, `BadgeCount`, `BadgeWrite`: counters on the tool's tile and items in members' inboxes, inside the Chest (capability `notifications`) |
-| `@argentic/chest-sdk/events` | `handle`, `verify`, `emit`, `acknowledgeErasure`, `memorySeen`, `erasureIdPattern`, types `ChestEvent`, `ChestEventType`, `MemberUpdated`, `AccessRevoked`, `MemberRemoved`, `MemberErased`, `MemberChange`, `FolderEvent`, `FolderEventType`, `FolderFileAdded`, `FolderFileRemoved`, `FolderEventFile`, `ToolEvent`, `ToolEventType`, `ReceivedEvent`, `Handler`, `Handlers`, `EmitOptions`, `EmitAudience`, `Emitted`, `Seen`: the events of the members' lifecycle (`"receives": ["member.*"]`), of the documents of the folders it is given (capability `folders`) and of other tools (`"receives": ["quote.accepted"]`) the Chest posts to the tool's `/chest-events`, verified, deduplicated by id; the events the tool tells the others (`"emits"`); and the acknowledgment of an erasure |
+| `@argentic/chest-sdk/events` | `handle`, `verify`, `emit`, `acknowledgeErasure`, `memorySeen`, `erasureIdPattern`, types `ChestEvent`, `ChestEventType`, `MemberUpdated`, `AccessRevoked`, `MemberRemoved`, `MemberErased`, `MemberChange`, `FolderEvent`, `FolderEventType`, `FolderFileAdded`, `FolderFileRemoved`, `FolderEventFile`, `VisitorEvent`, `VisitorEventType`, `VisitorErased`, `PaymentEvent`, `PaymentEventType`, `PaymentCheckout`, `PaymentSubscription`, `PaymentInvoice`, `ToolEvent`, `ToolEventType`, `ReceivedEvent`, `Handler`, `Handlers`, `EmitOptions`, `EmitAudience`, `Emitted`, `Seen`: the events of the members' lifecycle (`"receives": ["member.*"]`), of the documents of the folders it is given (capability `folders`) and of other tools (`"receives": ["quote.accepted"]`) the Chest posts to the tool's `/chest-events`, verified, deduplicated by id; the events the tool tells the others (`"emits"`); and the acknowledgment of an erasure |
 | `@argentic/chest-sdk/schedules` | `handle`, `verify`, types `Run`, `Handlers`, `Seen`: the runs of the tool's schedules (`"schedules"` in `chest.json`) the Chest posts to its `/chest-schedules` at their times, verified, deduplicated by id |
 | `@argentic/chest-sdk/actions` | `handle`, `read`, `answer`, `Refused`, types `Call`, `Answer`, `Handlers`, `Seen`: the actions Perseus calls in a member's name (`"actions"` in `chest.json`), posted to the tool's `/chest-actions/<name>`, verified, with the member, each call answered once |
 | `@argentic/chest-sdk/ai` | `chat`, `embed`, `models`, `usage`, types `Alias`, `Provider`, `ChatMessage`, `ChatTool`, `ToolChoice`, `ResponseFormat`, `ChatOptions`, `ChatResult`, `ChatChunk`, `ToolCall`, `ToolCallDelta`, `Usage`, `EmbedOptions`, `Embeddings`, `AiModel`, `AiUsage`: AI models through the Chest, on the owner's connectors, metered against the tool's monthly cap (capability `ai`) |
+| `@argentic/chest-sdk/mail` | `connected`, `send`, types `Message`, `Attachment`: one mail to one address outside the Chest — a visitor, a customer —, through the mail provider the Chest's owner connected, from the company's own address (capability `mail`, the key `mail` of `chest.json`) |
+| `@argentic/chest-sdk/payments` | `status`, `checkout`, `customerPortal`, types `Checkout`, `Item`, `Session`, `Status`: payments on the company's own Stripe account — a Stripe Checkout page for a payment or a subscription, the customer's page —, what became of them told by `payments.*` events (capability `payments`, the key `payments` of `chest.json`) |
 | `@argentic/chest-sdk/realtime` | `publish`, `send`, `online`, `presence`, `channelPattern`, `eventPattern`, type `Present`: live updates of the members' pages, the Chest holding their connections (capability `realtime`, the key `realtime` of `chest.json`) |
 | `@argentic/chest-sdk/realtime/client` | `connect`, `peerEventPattern`, types `Live`, `Channel`, `Listener`, `EventInfo`, `PeerListener`, `RefusedListener`, `Present`, `ClosedReason`: **the browser's side**, the one module that runs in a page — it joins the tool's channels on the Chest and hears its feeds' rows and its events, apart from the other members' messages, and who is present; it tells the Chest which channel the member has on screen |
 | `@argentic/chest-sdk/database` | `databaseUrl()`: the address of the tool's own PostgreSQL database (capability `database`) |
 | `@argentic/chest-sdk/sealed` | `seal`, `sealMany`, `open`, `openMany`, `isSealed`, types `SealOptions`, `SealItem`, `OpenItem`: sensitive values the Chest seals under a key of the tool and opens again only for the member of a request — and only one holding a role the value was sealed for (capability `sealed`) |
 | `@argentic/chest-sdk/files` | `put`, `get`, `getStream`, `stat`, `list`, `move`, `delete`, `url`, `uploadUrl`, types `FileObject`, `FileData`, `FileStream`, `FilePage`: the tool's private files (capability `files`), kept by the Chest, read whole or as a stream, a 15-minute signed link to one (or to its thumbnail), and uploads straight from a member's or a visitor's browser |
 | `@argentic/chest-sdk/folders` | `list`, `files`, `get`, `url`, `put`, `uploadUrl`, `remove`, types `Asker`, `Level`, `Folder`, `FolderFile`, `FolderPage`, `FolderFileData`: the folders of Files — the company's storage — the owner gives the tool (capability `folders`), for the member of a request (what they also see) or for nobody (a schedule, an event), a 5-minute link to a document and uploads from a member's browser, on the Chest's documents host |
-| `@argentic/chest-sdk/errors` | `ChestError` (`code`, `status`), `CapabilityNotGranted` (403), `TooLarge` (413), `QuotaExceeded` (429), `RateLimited` (429), `StorageFull` (507), `Unavailable` (503), for sealed values and folders on a member's request `MemberRequired` (401), `NotAllowed` (403), `SealedInvalid` (400), `SealedLocked` (503), `SealedLost` (503), and for AI `AiCapReached` (402), `AiModelNotAllowed` (403), `AiRefused` (422), `AiUnavailable` (502, 503), type `AiUnavailableReason`: what the SDK throws when the Chest does not give what a tool asks |
-| `@argentic/chest-sdk/testing` | `signAssertion`, `withMember`, `fakeChest`, types `AssertionOptions`, `FakeChest`, `FakeChestOptions`, `FakeGroup`, `FakeFile`, `FakeFolder`, `FakeFolders`, `FakeFoldersOptions`, `FakeDocument`, `FakeDocumentOpen`, `FakeFormer`, `FakeNotification`, `FakeEvent`, `FakeEmits`, `FakeEmitted`, `FakeRun`, `FakeCall`, `FakeAi`, `FakeAiModel`, `FakeAiReply`, `FakeAiCall`, `FakeOpen`, `FakeRealtime`, `FakeRealtimeOptions`, `FakeChannelRule`, `FakeFeed`, `FakePublished`, `FakeSent`: for the tool's own tests only |
-| `@argentic/chest-sdk` | all of the above but `realtime/client` and `testing`; `sealed`, `files`, `folders`, `members`, `notifications`, `events`, `schedules`, `actions`, `ai` and `realtime` as namespaces |
+| `@argentic/chest-sdk/errors` | `ChestError` (`code`, `status`), `CapabilityNotGranted` (403), `TooLarge` (413), `QuotaExceeded` (429), `RateLimited` (429), `StorageFull` (507), `Unavailable` (503), for sealed values and folders on a member's request `MemberRequired` (401), `NotAllowed` (403), `SealedInvalid` (400), `SealedLocked` (503), `SealedLost` (503), for mail and payments `NoConnector` (503), `ProviderRefused` (422), and for AI `AiCapReached` (402), `AiModelNotAllowed` (403), `AiRefused` (422), `AiUnavailable` (502, 503), type `AiUnavailableReason`: what the SDK throws when the Chest does not give what a tool asks |
+| `@argentic/chest-sdk/testing` | `signAssertion`, `withMember`, `signVisitor`, `withVisitor`, `fakeChest`, types `AssertionOptions`, `FakeChest`, `FakeChestOptions`, `FakeGroup`, `FakeFile`, `FakeFolder`, `FakeFolders`, `FakeFoldersOptions`, `FakeDocument`, `FakeDocumentOpen`, `FakeConnectors`, `FakeConnectorsOptions`, `FakeMail`, `FakeCheckout`, `FakePortal`, `FakeFormer`, `FakeNotification`, `FakeEvent`, `FakeEmits`, `FakeEmitted`, `FakeRun`, `FakeCall`, `FakeAi`, `FakeAiModel`, `FakeAiReply`, `FakeAiCall`, `FakeOpen`, `FakeRealtime`, `FakeRealtimeOptions`, `FakeChannelRule`, `FakeFeed`, `FakePublished`, `FakeSent`: for the tool's own tests only |
+| `@argentic/chest-sdk` | all of the above but `realtime/client` and `testing`; `visitors`, `sealed`, `files`, `folders`, `members`, `notifications`, `events`, `schedules`, `actions`, `ai`, `mail`, `payments` and `realtime` as namespaces |
 
 ```ts
 import { member } from "@argentic/chest-sdk/member";
@@ -131,7 +134,7 @@ the archive it is given, and needs no network and no Chest. Details:
 [`contract/README.md`](contract/README.md#check-a-repository).
 
 `chest.json` names the version of the contract the tool is written for,
-`"chest": "0.7"` — the MAJOR.MINOR of this SDK. A Chest older than that
+`"chest": "0.8"` — the MAJOR.MINOR of this SDK. A Chest older than that
 refuses the tool with “This tool needs a newer version of your Chest”;
 up to its own version, a key it does not know is refused, never ignored.
 
@@ -224,6 +227,76 @@ const who = member(request)!;
 const due = await sql`select * from tasks where due_on = ${chest.today()}`; // the company's day
 const shown = new Intl.DateTimeFormat(who.language, { timeZone: who.timeZone, dateStyle: "medium", timeStyle: "short" }).format(task.remindAt);
 ```
+
+## `visitors` — accounts for the tool's own public
+
+A public tool often needs its public to sign in: customers who come back to
+their orders, readers who keep a list. A tool whose `chest.json` declares
+`"public": true` and `"capabilities": ["visitors"]` builds none of it — no
+sign-up form, no password table, no reset mail. The Chest keeps these
+accounts, **for that tool alone**, and shows the sign-in on **its own
+page**, at its own address: the tool never sees a password.
+
+```ts
+import { visitor, signInPath, accountPath } from "@argentic/chest-sdk/visitors";
+
+// A page of the public part (Next.js route handler)
+export async function GET(request: Request) {
+  const who = visitor(request);
+  if (!who) return Response.redirect(new URL(signInPath("/orders"), request.url), 303);
+  return Response.json(await ordersOf(who.id));
+}
+```
+
+```ts
+type Visitor = {
+  id: string;             // "vis_…": this visitor in this tool, never reused
+  emailVerified: boolean; // they proved they read the mail of their address
+  email?: string;         // only with "visitors.email"
+};
+```
+
+| | |
+|---|---|
+| `visitor(request)` | Who is signed in on this request of the public part (a Node request or a Web `Request`), from the `Chest-Visitor` assertion the Chest signs for the tool; `null` for nobody, or for anything that is not a valid assertion. Never throws |
+| `signInPath(returnTo = "/")` | Where to send someone to sign in or sign up: a path of the tool's public host (`/_chest/visitors/sign-in?return=…`). The Chest shows its page, then brings them back to `returnTo` — a path of the tool, `/` for anything else — signed in |
+| `accountPath(returnTo = "/")` | The page where a visitor changes their password, signs out everywhere, downloads what the Chest holds of them, or deletes their account |
+| `signOutPath` | `/_chest/visitors/sign-out`: a page of the tool posts to it to sign the visitor out on this browser — `fetch(signOutPath, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })`, `204`. Only a page of the tool's own origin can: the Chest refuses a form, and another site |
+
+What to know:
+
+- **Store the `id`, and only the `id`.** It is the key of what the tool
+  keeps for a visitor. The address belongs to the Chest: read it on the
+  request when the tool holds `visitors.email` and needs it at that moment
+  (a receipt to send through a connector), never copy it into the tool's
+  database as an identity.
+- **`emailVerified` is not always true.** Once the owner of the Chest
+  connected a mail provider (Settings → Connectors), the Chest itself
+  mails a visitor a code to sign in, and every account made then is
+  proven. The tool needs nothing more than `visitors` for it: not the
+  capability `mail`, and these codes are none of the mails the tool may
+  send in a day. In a Chest without a mail provider, accounts
+  are made with a password alone and nobody proved the address: do not
+  treat it as that person's (no order history matched by address, no
+  invitation accepted on its strength). If the address is proven later, the
+  Chest gives the account to whoever proved it — same `id`, the earlier
+  password and sessions gone.
+- **Visitors are not members.** They never reach `/chest`, hold no role,
+  are in no group, and an account of one tool does not exist for another.
+  `member(request)` and `visitor(request)` never both answer: the first on
+  the team host, the second on the public part.
+- **The session is the Chest's.** A cookie of the tool's public host that
+  the tool neither reads nor sets (the Chest removes it from what it
+  forwards); it lasts 30 days. A page of the tool framed by another site
+  (an embed) is never signed in: the cookie does not travel there.
+- **Erasure is the tool's duty too.** When an account is deleted — by its
+  visitor, by the owner of the Chest, or because it was never used (an
+  unproven account nobody signed in to for 90 days) — the Chest tells the
+  tool `visitor.erased` ([events](#events-of-the-visitors)): delete or
+  anonymise what it keeps under that `id`, then `acknowledgeErasure`. The
+  owner sees what the tool has not answered within 30 days.
+
+A draft of Perseus Code has no visitors: `visitor()` answers `null` there.
 
 ## `chest` — the Chest the tool runs in
 
@@ -488,6 +561,11 @@ The Chest posts its events and those of other tools to the tool's own
   `"receives": ["member.*"]`;
 - **the documents of the folders of Files it is given**, for a tool that
   holds `folders` ([below](#events-of-the-folders));
+- **the tool's payments**: what Stripe says of the payments it took through
+  the Chest, for a tool that holds `payments`
+  ([below](#events-of-the-payments));
+- **the erasure of an account of its public**, for a tool that holds
+  `visitors` ([below](#events-of-the-visitors));
 - **events between tools**: what another tool of the Chest tells
   (`quote.accepted` from a quotes tool), for a tool whose `"receives"`
   names the type. And a tool tells the others with `emit`, for the types
@@ -561,6 +639,24 @@ for nobody: read the document with `folders.get(null, e.data.file.id)`
 
 ```ts
 "folders.file.added": async e => { await queueReceipt(e.data.folder, e.data.file.id); },
+```
+
+### Events of the visitors
+
+A tool that holds `visitors` is told when an account of its public is
+deleted, with no `"receives"` — a tool that has visitors is always told:
+
+| Event | `data` | When |
+|---|---|---|
+| `visitor.erased` | `{id, erasure, deadline}` | The account `id` (`vis_…`) was deleted: by its visitor, by the owner or an admin of the Chest, or by the Chest for an account never proven nor used in 90 days |
+
+Never the address: the tool finds what it keeps by the `id`. Delete or
+anonymise it before `deadline` (30 days), then acknowledge — the same call
+as for a member's erasure. Until it does, the Chest tells it again every
+three days, and the owner sees the erasure waiting, then late.
+
+```ts
+"visitor.erased": async e => { await sql`delete from orders where visitor = ${e.data.id}`; await events.acknowledgeErasure(e.data.erasure); },
 ```
 
 ### Events between tools
@@ -798,6 +894,180 @@ try {
 
 An error in the middle of a stream is thrown where it comes, after the chunks
 before it.
+
+## `mail` — mail to people outside the Chest
+
+A tool that declares the `mail` capability writes to people who are not
+members — a visitor who booked, a customer who ordered — through the mail
+provider the Chest's owner connected (Settings, Connectors: Resend, Postmark
+or Brevo, with the company's own key). The mail leaves from the company's
+address, in its name, and answers go where the owner said. The tool holds no
+key and chooses no sender; its container still has no network.
+
+```jsonc
+// chest.json
+{
+  "capabilities": ["mail"],
+  "mail": { "purpose": "Confirms bookings to visitors" }
+}
+```
+
+`purpose` (1 to 120 characters) is what the owner reads before approving the
+version.
+
+```ts
+import * as mail from "@argentic/chest-sdk/mail";
+import { NoConnector } from "@argentic/chest-sdk/errors";
+
+try {
+  await mail.send({
+    to: booking.email,
+    subject: "Your booking of 12 May",
+    text: `Your table is booked.\n${chest.tool.publicUrl}/booking/${booking.id}`,
+    attachment: { name: "booking.ics", type: "text/calendar", content: ics },
+  });
+} catch (error) {
+  if (!(error instanceof NoConnector)) throw error;
+  // No mail provider connected: the booking still stands.
+}
+```
+
+| Function | Gives |
+|---|---|
+| `connected()` | Whether the owner connected a mail provider: offer what needs mail only then |
+| `send({to, subject, text, attachment?})` | `{id}`, the provider's identifier of the mail: handed over, not yet delivered |
+
+A mail is deliberately narrow, so that a tool cannot be turned into a way to
+write to anyone about anything in the company's name:
+
+- **one address**, never a list, and never a member of the Chest
+  (`member_address`): a member is told by a [notification](#notifications--badges-and-inbox-items);
+- **plain text**, 32 KiB at most, a subject of one line of 1 to 200
+  characters;
+- **at most one link**, and only to the tool's own public part
+  (`chest.tool.publicUrl`): any other is `invalid_link`;
+- **at most one attachment**: a calendar entry (`text/calendar`, `.ics`) or a
+  PDF (`application/pdf`, `.pdf`), 2 MiB at most, its content what its type
+  says;
+- **30 mails a minute** (`RateLimited`) **and 300 a day** (`QuotaExceeded`)
+  for each tool.
+
+The Chest journals each mail by tool, without its address, subject or text.
+
+| Error | Code | When |
+|---|---|---|
+| `NoConnector` | `no_connector` 503 | The owner has not connected a mail provider: keep the tool usable without mail |
+| `ProviderRefused` | `provider_refused` 422 | The provider refused this mail (`said`: its words), e.g. an address it will not write to |
+| `ChestError` | `member_address` 422 | The address is a member's |
+| `ChestError` | `provider_key_invalid` 502 | The provider no longer takes the owner's key: the owner is told in Settings |
+| `ChestError` | `invalid_to`, `invalid_subject`, `invalid_text`, `invalid_link`, `invalid_attachment`, `invalid_body` 400 | A malformed mail (the SDK refuses most before sending) |
+| `RateLimited`, `QuotaExceeded` | `rate_limited`, `quota_reached` 429 | The minute's or the day's mails are sent |
+| `CapabilityNotGranted` | `capability_not_granted` 403 | The version does not hold `mail`, or it was not approved |
+| `Unavailable` | `provider_unavailable`, `unavailable` 503 | The provider or the Chest not reached: nothing says the mail left, send again later |
+
+## `payments` — payments on the company's Stripe account
+
+A tool that declares the `payments` capability takes payments on the
+company's **own Stripe account**, which the Chest's owner connects (Settings,
+Connectors) with a key of that account. The tool holds no key: it asks the
+Chest for a [Stripe Checkout](https://docs.stripe.com/payments/checkout)
+page, sends the customer there, and is told what became of the payment by
+events of the Chest. The money goes straight from the customer to the
+company's account; neither the Chest nor Argentic touches it.
+
+```jsonc
+// chest.json
+{
+  "capabilities": ["payments"],
+  "payments": { "purpose": "Takes the deposit of a booking" }
+}
+```
+
+```ts
+import * as payments from "@argentic/chest-sdk/payments";
+
+// A visitor pays the deposit of a booking.
+const session = await payments.checkout({
+  mode: "payment",
+  currency: "eur",
+  items: [{ name: "Deposit, booking of 12 May", amount: 2500 }],   // 25.00 €
+  reference: booking.id,                 // given back with every event
+  email: booking.email,
+  successPath: `/booking/${booking.id}?paid=1`,
+  cancelPath: `/booking/${booking.id}`,
+  key: `booking:${booking.id}`,          // asked twice, one session
+});
+return Response.redirect(session.url, 303);
+```
+
+```ts
+// app/chest-events/route.ts — the only place a payment is confirmed
+import * as events from "@argentic/chest-sdk/events";
+
+export const POST = async (request: Request) => new Response(null, { status: await events.handle(request, {
+  "payments.checkout.completed": async e => { if (e.data.paid) await confirm(e.data.reference); },
+  "payments.checkout.paid": async e => { await confirm(e.data.reference); },      // a bank debit, days later
+  "payments.checkout.failed": async e => { await release(e.data.reference); },
+  "payments.subscription.ended": async e => { await end(e.data.subscription); },
+}, { seen }) });
+```
+
+| Function | Gives |
+|---|---|
+| `status()` | `{connected, live}`: whether the owner connected Stripe, and whether with a live key (`false`: a test key, nothing is really paid) |
+| `checkout({mode, currency, items, successPath, cancelPath, reference?, email?, customer?, key?})` | `{id, url}`: a Checkout page for a `"payment"` or a `"subscription"`; send the customer to `url` |
+| `customerPortal(customer, returnPath)` | `{url}`: the page where a customer manages their subscription (card, invoices, cancelling), for a customer of a subscription this tool made |
+
+- **Items** (1 to 20): `{name, amount, quantity?, interval?}` — `amount` in
+  the currency's smallest unit (cents), 1 to 99,999,999; `quantity` 1 to
+  1,000; in a subscription every item says its `interval` (`"day"`,
+  `"week"`, `"month"`, `"year"`). The tool names what it sells itself: no
+  product has to exist in the Stripe dashboard.
+- **Paths** are the tool's own: under `/chest` the customer comes back to
+  its members' pages, anywhere else to its public part (which it must have:
+  `invalid_path` otherwise). The page they come back to proves nothing —
+  anyone can open it —: **only the event confirms a payment**.
+- **`reference`** (200 characters at most) is the tool's own name for what
+  is paid; **`key`** (1 to 64 of `A-Z a-z 0-9 . _ : -`) makes the call
+  idempotent for a day.
+- **Who pays**: `email` prefills the page; `customer` (`cus_…`) is a Stripe
+  customer the tool already knows from an earlier event. Never both.
+- **Each tool sees its own payments only**: the sessions it made and the
+  subscriptions and invoices that came of them. Another tool's payments, and
+  what the company sells elsewhere with the same account, never reach it.
+
+### Events of the payments
+
+The Chest receives Stripe's events for the whole account, verifies them, and
+tells each tool those of its own payments on its `/chest-events`, signed like
+every event of the Chest (no `"receives"` needed; `source` is absent). The
+same Stripe event always has the same Chest event id: `handle` runs it once.
+
+| Type | `data` | When |
+|---|---|---|
+| `payments.checkout.completed` | `{session, reference, mode, paid, amount, currency, customer, subscription, email}` | The customer went through the page. `paid` is false for a delayed method (a bank debit): `paid` or `failed` follows |
+| `payments.checkout.paid` | the same | A delayed payment succeeded |
+| `payments.checkout.failed` | the same | A delayed payment failed |
+| `payments.checkout.expired` | the same | The customer never went through the page (24 hours) |
+| `payments.subscription.updated` | `{subscription, customer, status, ending}` | Stripe's `status` changed (`active`, `past_due`, `canceled`…), or the customer asked it to end with the period paid (`ending`) |
+| `payments.subscription.ended` | the same | The subscription is over |
+| `payments.invoice.paid` | `{invoice, subscription, customer, amount, currency}` | A period of a subscription was paid |
+| `payments.invoice.failed` | the same | A period's payment failed (Stripe retries by the account's own rules) |
+
+`amount` is in the currency's smallest unit; `customer` and `subscription`
+are Stripe's identifiers, `""` when there is none. A tool never emits a
+`payments.*` type itself.
+
+| Error | Code | When |
+|---|---|---|
+| `NoConnector` | `no_connector` 503 | The owner has not connected Stripe: keep the tool usable without payments |
+| `ProviderRefused` | `provider_refused` 422 | Stripe refused the request (`said`: its words), e.g. a currency the account does not take |
+| `ChestError` | `unknown_customer` 404 | `customerPortal` for a customer of no subscription this tool made |
+| `ChestError` | `provider_key_invalid` 502 | Stripe no longer takes the owner's key: the owner is told in Settings |
+| `ChestError` | `invalid_mode`, `invalid_currency`, `invalid_items`, `invalid_reference`, `invalid_customer`, `invalid_key`, `invalid_path`, `invalid_body` 400 | A malformed call (the SDK refuses most before sending) |
+| `RateLimited` | `rate_limited` 429 | 60 calls a minute for each tool |
+| `CapabilityNotGranted` | `capability_not_granted` 403 | The version does not hold `payments`, or it was not approved |
+| `Unavailable` | `provider_unavailable`, `unavailable` 503 | Stripe or the Chest not reached |
 
 ## `databaseUrl()` — database of a server tool
 
@@ -1447,7 +1717,7 @@ reconnect.
 `@argentic/chest-sdk/testing` is for tests, never imported by production code.
 
 ```ts
-import { fakeChest, signAssertion, withMember } from "@argentic/chest-sdk/testing";
+import { fakeChest, signAssertion, withMember, withVisitor } from "@argentic/chest-sdk/testing";
 
 const camille = { id: "mbr_k2qhx4mzc7v3b6nfp5r2t7w4ya", firstName: "Camille", lastName: "Martin", name: "Camille Martin", photo: null, role: "editor", isAdmin: false, isBuilder: false, groups: [], language: "fr", timeZone: "Europe/Paris" };
 const chest = await fakeChest({ members: [camille], capabilities: ["members", "files", "notifications", "ai"], ai: { reply: () => "Summary." },
@@ -1470,7 +1740,8 @@ await chest.close();
 |---|---|
 | `signAssertion(member, {token?, tool?, now?})` | A `Chest-Member` header value signed like the Chest's for that `Member` (the token and tool of the environment by default), signed as given, so a language or a zone the Chest never sends makes `member()` refuse it |
 | `withMember(request, member, options?)` | The request carrying that assertion (the options of `signAssertion`): a new Web `Request`, or the same Node request |
-| `fakeChest({members?, former?, groups?, capabilities?, roles?, receives?, emits?, files?, folders?, ai?, realtime?, chest?})` | An HTTP server on `127.0.0.1` that sets `CHEST_API`, `CHEST_TOKEN`, `CHEST_TOOL` (`tool` unless set), the Chest's `CHEST_ORGANIZATION`, `CHEST_TIME_ZONE`, `CHEST_LANGUAGE`, `CHEST_TEAM_URL`, `CHEST_PUBLIC_URL` (`chest: {organization, timeZone, language, teamUrl, publicUrl}`: `"Test organization"`, `"UTC"`, `"en"`, `https://<tool>-chest.chest.test`, `https://<tool>.chest.test` by default; `publicUrl: null` for a tool without a public part) and answers members, groups, files, badges, notifications, AI, erasure acknowledgments and emits with a Chest's bounds and errors — a tool's files have no quota: set `chest.full = true` to have every write of a file refused as on a full server (`StorageFull`) —; a capability left out answers 403 (`members`, `files`, `notifications` and `ai` by default; `members.email` adds the addresses; `members.groups` shows the groups given `grants: false` — groups that do not give the tool —, in `groups.list()` (paged, each with its `size` among those who have the tool) and in each member's `groups`; a member whose `groups` is `null` is signed with the groups overage; `receives` is `["member.*"]` by default, `[]` refuses acknowledgments; `emits` is what the tool's `chest.json` declares, `{type: {description, data: {field: kind}}}`, refused as the Chest refuses the manifest — none by default, which answers an emit `CapabilityNotGranted`). `former: [{id, name?, status?}]` are those the tool had who no longer have it: `lookup` answers them `no_access`, `former` (by default) or `erased`. With `sealed`, it seals and opens values with a Chest's format and rules — the roles a value is sealed for among `roles` (any of the grammar without), its context, the member's role, a member it keeps — under a key of its own, and `withMember` carries the member's ticket while it runs |
+| `signVisitor(visitor, {token?, tool?, now?})`, `withVisitor(request, visitor, options?)` | The same for a visitor of the public part: a `Chest-Visitor` header value signed like the Chest's for that `Visitor`, and the request carrying it — `visitor(withVisitor(new Request("http://tool.test/orders"), { id: "vis_k2qhx4mzc7v3b6nfp5r2t7w4ya", emailVerified: true }))`. With `"visitors"` in `capabilities`, `chest.deliver({ type: "visitor.erased", data: { id, erasure, deadline } }, to)` tells the tool an erasure, which it acknowledges (`chest.acknowledged`) |
+| `fakeChest({members?, former?, groups?, capabilities?, roles?, receives?, emits?, files?, folders?, ai?, connectors?, realtime?, chest?})` | An HTTP server on `127.0.0.1` that sets `CHEST_API`, `CHEST_TOKEN`, `CHEST_TOOL` (`tool` unless set), the Chest's `CHEST_ORGANIZATION`, `CHEST_TIME_ZONE`, `CHEST_LANGUAGE`, `CHEST_TEAM_URL`, `CHEST_PUBLIC_URL` (`chest: {organization, timeZone, language, teamUrl, publicUrl}`: `"Test organization"`, `"UTC"`, `"en"`, `https://<tool>-chest.chest.test`, `https://<tool>.chest.test` by default; `publicUrl: null` for a tool without a public part) and answers members, groups, files, badges, notifications, AI, erasure acknowledgments and emits with a Chest's bounds and errors — a tool's files have no quota: set `chest.full = true` to have every write of a file refused as on a full server (`StorageFull`) —; a capability left out answers 403 (`members`, `files`, `notifications` and `ai` by default; `members.email` adds the addresses; `members.groups` shows the groups given `grants: false` — groups that do not give the tool —, in `groups.list()` (paged, each with its `size` among those who have the tool) and in each member's `groups`; a member whose `groups` is `null` is signed with the groups overage; `receives` is `["member.*"]` by default, `[]` refuses acknowledgments; `emits` is what the tool's `chest.json` declares, `{type: {description, data: {field: kind}}}`, refused as the Chest refuses the manifest — none by default, which answers an emit `CapabilityNotGranted`). `former: [{id, name?, status?}]` are those the tool had who no longer have it: `lookup` answers them `no_access`, `former` (by default) or `erased`. With `sealed`, it seals and opens values with a Chest's format and rules — the roles a value is sealed for among `roles` (any of the grammar without), its context, the member's role, a member it keeps — under a key of its own, and `withMember` carries the member's ticket while it runs |
 | Links and uploads | The fake serves the team host's part of the files on its own origin (`chest.api`): a link from `files.url` opens the content it was signed for (the image itself for a thumbnail — a fake does not reduce it; `no_thumbnail` for a file that is not a JPEG, PNG, GIF or WebP image), until it expires or the file changes; an address from `files.uploadUrl` takes one `PUT`, within its life, of the types and size it names and whose first bytes are those of its type (403 `invalid_token`, 415 `type_refused`, 400 `type_mismatch`, 413 `too_large`, as the Chest's), named by the Chest in a folder (20 hex characters and the type's ending), and answers `201 {name, type, size}`. A visitor's upload (`public: true`, 409 `no_public_part` with `chest.publicUrl: null`) is a path the test sends to the fake's origin (`fetch(new URL(up.url, chest.api), …)`), of the type its content is among those granted (415 `type_refused` otherwise; an office document told by the names of its parts). It checks no session and paces no visitor: a test's `fetch` is the browser |
 | `folders: {level?, given?}` | The folders of Files the fake Chest gives the tool, with the capability `folders` in `capabilities`: `level`, what its version asks (`"edit"` by default; `"view"` answers every write `CapabilityNotGranted`); `given`, the folders the owner gave it, each `{id?, name, level?, members?, files?, folders?}` — its identifier (32 hex characters, a new one by default), the tool's grant (on a folder given, the version's level by default, never above it), the members who see it and at which level (`{[memberId]: "view" \| "edit"}`, inherited by the folders inside, which may give more), its documents by name (`Uint8Array` or text; their type is what their content is) and the folders inside it. It answers as the Chest does: on a member's request (`withMember` carries their ticket) the lower of the tool's and the member's level, nothing the member does not see (`not_found`); for nobody, the tool's grants; a ticket of no member 401, of one no longer in `chest.members` 403 `access_removed`; a folder it may only view `forbidden`. Links and upload links are served on its own origin (`/d/…`, `/u/…`, an upload taken once), each checked again for the member it was signed for |
 | `chest.folders` | `given`, the folders as given, with their identifiers; `documents`, every document by identifier, `{id, folder, name, type, data, added, updated, removed, versions}` (a document put again under its name, letter case aside, is a new version of it; one removed is in Recently removed); `opens`, the tool's opens of documents, `{document, member}` in order (`member` null for nobody), as the Chest journals them |
@@ -1479,6 +1750,9 @@ await chest.close();
 | `ai: {models?, reply?, cap?, unavailable?}` | The fake Chest's AI, deterministic and without any provider. `models`: the aliases the tool declared, `{alias, model, provider?, input?, output?}` (all four by default, `fake-default`…`fake-embedding`, provider `openrouter`, 1 and 2 USD per million tokens); another alias answers `model_not_allowed`. `reply(request)`: what a chat answers, given the wire request — a string, or `{text?, toolCalls?: {name, arguments, id?}[]}` (by default the last user message, echoed); streamed, it comes word by word, each tool call's arguments in two pieces, then the finish reason and the usage. Embeddings are unit vectors from a hash of each text (8 dimensions unless `dimensions`). Tokens count one per 4 characters; once the spending reaches `cap` (euros, 5 by default; 0 refuses at once) a call answers `cap_reached`. `unavailable` (`no_connector`, `provider_key_invalid`, `provider_unavailable`) makes chat and embeddings answer it. 60 requests a minute |
 | `chest.run(name, to, {id?, scheduledAt?, attempt?})` | Delivers a run of the schedule `name` (a new id, now and attempt 1 by default; name an id to deliver the same run twice) signed as the Chest signs it, to `to` — the tool's address (`POST <to>/chest-schedules`) or a function of a Web `Request` — and says the status it answered |
 | `chest.act(name, input, member, to, {id?})` | Calls the action `name` with `input` in the name of `member`, signed as the Chest signs it, to `to` — the tool's address (`POST <to>/chest-actions/<name>`) or a function of a Web `Request` — and says the status and the body (JSON) it answered (a new id by default; name an id to post the same call twice, as a replay would) |
+| `connectors: {mail?, stripe?, live?, mailPerDay?}` | The fake Chest's connectors, with the capabilities `mail` and `payments` in `capabilities`: whether the owner connected a mail provider and Stripe (both by default), whether with a live key (`false`), and the day's mails (300). Nothing leaves: a mail is kept, a Checkout page is made up (`https://checkout.stripe.test/…`), under the Chest's rules and refusals (one outside address, one link to the tool's public part, the attachment's content, the paths, the idempotent `key`) |
+| `chest.connectors` | `mails`, the mails the tool sent, `{id, to, subject, text, attachment?}` in order; `checkouts`, the Checkout pages it made, `{id, url, mode, currency, items, reference, email, customer, successUrl, cancelUrl, key?}`; `portals`, the customer pages it opened, `{customer, returnUrl, url}`; `customers`, the Stripe customers `customerPortal` opens for (a `Set` a test may add to); `connected`, `{mail, stripe}`, which a test changes to have the owner disconnect one |
+| `chest.pay(session, to, paid?)` | Has Stripe say the Checkout page `session` was completed — paid unless `paid` is false — and delivers the tool its `payments.checkout.completed`, signed as the Chest signs it; says the status the tool answered. The other `payments.*` events go through `chest.deliver` |
 | `chest.ai` | The tool's calls to AI, `{path, body}` in order (`body` null for a `GET`) |
 | `chest.acknowledged` | The erasures the tool acknowledged, each once |
 | `chest.opens` | The tool's opens of sealed values, `{member, opened, refused}` in order, as the Chest journals them |
@@ -1492,10 +1766,23 @@ await chest.close();
 
 The package version is `version` in `package.json` (semver), published by a
 tag `vX.Y.Z` (see `PUBLISHING.md`). Its MAJOR.MINOR is the version of the
-tool contract it is written for (`"chest"` in `chest.json`): 0.7.x for the
-contract 0.7. A new contract version is a new MINOR of the SDK; between two
+tool contract it is written for (`"chest"` in `chest.json`): 0.8.x for the
+contract 0.8. A new contract version is a new MINOR of the SDK; between two
 contracts, a PATCH carries the fixes and what a tool gains without a newer
 Chest.
+
+0.8.0 after 0.7.1: the contract 0.8, in three parts. A tool may be built
+on Python (`"runtime": "python"`, its `requirements.txt` a lock), with the
+Python client `chest_sdk` for it (see “Python” below). A tool sends mail and
+takes payments through the company's own mail provider and Stripe account
+(capabilities `mail` and `payments`: the modules `mail` and `payments`, the
+events `payments.*`, the errors `NoConnector` and `ProviderRefused`). A
+public tool has accounts for its own public, held by the Chest
+(capabilities `visitors` and `visitors.email`: the module `visitors`, the
+event `visitor.erased`). `payments.*` and `visitor.*` join the families a
+tool never emits. A tool written for 0.7 needs no change; one that asks
+for `mail`, `payments`, `visitors` or the Python runtime declares
+`"chest": "0.8"`.
 
 0.7.1 after 0.7.0: `files.getStream` (a large file as a stream);
 `actions.handle` answers a call once and takes `{seen}` (a replay gets 409
@@ -1503,6 +1790,25 @@ Chest.
 `ai` is open — any slug, where it was `"openrouter"` alone: a `switch` that
 listed every provider needs a default —, and `models()` reads a provider
 it does not know instead of throwing `Unavailable`.
+
+## Python
+
+A tool written in Python (`"runtime": "python"`, contract 0.8) embeds
+`chest_sdk`, in [`python/`](python/README.md): the same contract with the
+standard library alone, vendored into the tool as a hashed wheel. It is
+released with this package, under the same version.
+
+It has the modules `member`, `chest`, `database`, `members`,
+`notifications`, `events`, `schedules`, `actions`, `errors` and `testing`.
+It does **not** have `files`, `folders`, `sealed`, `ai`, `realtime`,
+`mail`, `payments` nor `visitors`: a Python tool that declares one of
+those capabilities calls the Chest's API itself, as this page describes
+each call, and reads the `Chest-Visitor` header itself. The events it has
+no reader for — `folders.*`, `payments.*`, `visitor.erased` — are verified
+and answered `204` without a handler; a Python tool that holds `visitors`
+must still erase what it kept and acknowledge each erasure
+(`events.acknowledge_erasure(erasure)`, `POST /erasures/{erasure}/done`), or the Chest tells it again and shows
+the owner what is late.
 
 ## What this repository is not
 
@@ -1522,7 +1828,7 @@ npm ci
 npm test               # build dist/, compile the tests into build/, check that
                        # contract/README.md says what contract.json says, run them,
                        # then check/'s (the chest command)
-npm run check:package  # npm pack both packages, the SDK under 200 KiB, install into a
+npm run check:package  # npm pack both packages, the SDK under 320 KiB, install into a
                        # temp project, run chest check, import every subpath from Node
                        # and through esbuild, type-check a TS consumer
 ```
@@ -1545,6 +1851,11 @@ it alone.
 The package stays dependency-free (`node:*` only) and reaches nothing but the
 Chest's API on `127.0.0.1`. `AGENTS.md` is a usage guide for AI agents
 building a tool with this package.
+
+`python/` is the Python client (`python/README.md` says how it is tested,
+typed and packed); its tests read the Chest-signed vectors from
+`client/test`, so a vector regenerated for one client is regenerated for
+both.
 
 ## Licence
 
