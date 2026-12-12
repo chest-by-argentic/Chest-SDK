@@ -297,7 +297,9 @@ test("the session is renewed every 5 minutes while connected; signed out, the pa
   assert.deepEqual(ends, ["signed_out"]);
   assert.deepEqual(statuses, [true]);
   assert.equal(sockets.length, 1);
-  assert.equal(sockets[0]!.readyState, WebSocket.CLOSED);
+  // The page is told at once; the socket's own closing handshake ends a
+  // moment later, longer on a busy machine.
+  await until("socket closed", () => sockets[0]!.readyState === WebSocket.CLOSED);
 });
 
 test("a full Chest is waited for quietly, as long as it asks", async () => {
