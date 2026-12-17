@@ -138,6 +138,14 @@ test("publish, send, online and presence answer as the Chest does, and refuse wh
   await assert.rejects(realtime.publish("everyone", "x"), CapabilityNotGranted);
 });
 
+test("a member alone on a channel is told they are present", async () => {
+  const everyone = open(await start(), camille).channel("everyone"), seen: Present[][] = [];
+  everyone.presence.track({ active: true });
+  everyone.presence.on(list => seen.push(list));
+  await until("told of oneself", () => seen.length > 0);
+  assert.deepEqual(seen, [[{ id: camille.id, state: { active: true } }]]);
+});
+
 test("two members chat: rows of a feed, ephemeral sends with their sender, presence, direct events", async () => {
   const c = await start();
   const a = open(c, camille), b = open(c, dan);

@@ -263,7 +263,8 @@ export function connect(options: { url?: string } = {}): Live {
       ch.present = new Map((Array.isArray(answer["presence"]) ? answer["presence"] as Present[] : []).map(p => [p.id, p.state]));
       if (ch.tracked && member !== undefined) ch.present.set(member, ch.tracked);
       if (ch.tracked) write({ op: "track", ch: ch.name, state: ch.tracked });
-      if (answer["presence"] !== undefined || since !== undefined) presenceChanged(ch);
+      // The Chest lists nobody to the first who comes: oneself, when tracked.
+      if (ch.present.size > 0 || since !== undefined) presenceChanged(ch);
       tellFocus();
       emit(ch.joinedListeners, { replayed });
       if (answer["resync"] === true) emit(ch.resyncListeners);

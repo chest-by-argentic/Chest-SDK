@@ -317,7 +317,7 @@ export function fakeRealtime(options: FakeRealtimeOptions, origin: () => string,
           else resync = true;
           if (!resync && pos !== undefined) pos = given;
         }
-        answer(undefined, { seq: ch.seq, ...(pos === undefined ? {} : { pos }), ...(r.presence ? { presence: [...ch.present].map(([id, p]) => ({ id, state: p.state })) } : {}), ...(resync ? { resync } : {}) });
+        answer(undefined, { seq: ch.seq, ...(pos === undefined ? {} : { pos }), ...(r.presence && ch.present.size > 0 ? { presence: [...ch.present].map(([id, p]) => ({ id, state: p.state })) } : {}), ...(resync ? { resync } : {}) });
         for (const frame of missed) page.write(frame);
         return;
       }

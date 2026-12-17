@@ -92,7 +92,7 @@ function connect(options = {}) {
       ch.present = new Map((Array.isArray(answer["presence"]) ? answer["presence"] : []).map((p) => [p.id, p.state]));
       if (ch.tracked && member !== void 0) ch.present.set(member, ch.tracked);
       if (ch.tracked) write({ op: "track", ch: ch.name, state: ch.tracked });
-      if (answer["presence"] !== void 0 || since !== void 0) presenceChanged(ch);
+      if (ch.present.size > 0 || since !== void 0) presenceChanged(ch);
       tellFocus();
       emit(ch.joinedListeners, { replayed });
       if (answer["resync"] === true) emit(ch.resyncListeners);
