@@ -1,10 +1,18 @@
 """For a tool's own tests, never imported by its production code: a Chest's
 API in the test's process that answers members, groups, badges,
-notifications and broadcasts, the acknowledgment of an erasure and the
-events the tool emits (checked against the "emits" of its chest.json, as
-the Chest checks them, and kept in order), with the Chest's shapes, bounds
-and errors; and that signs, as the Chest signs them, a member's assertion,
-an event, a run of a schedule and a call of an action::
+notifications and broadcasts, files (stat, move, links and uploads — its
+members' and its visitors' —, which it serves and takes itself, on its own
+origin), the folders of Files it gives the tool (their links and uploads the
+same way), sealed values (under a key of its own, for the members and roles
+it keeps), AI (chat, streamed or not, embeddings, models, usage: the same
+answers for the same requests, no provider), mail and payments (the mails
+kept instead of sent, the Checkout pages made instead of asked of Stripe),
+realtime (what the tool publishes and sends, and the pages a test opens),
+the acknowledgment of an erasure and the events the tool emits (checked
+against the "emits" of its chest.json, as the Chest checks them, and kept in
+order), with the Chest's shapes, bounds and errors; and that signs, as the
+Chest signs them, a member's assertion and a visitor's, an event — of the
+Chest or of another tool —, a run of a schedule and a call of an action::
 
     from chest_sdk.testing import FakeChest
     with FakeChest(members=[camille], emits={"task.done": {"description": "A task is done", "data": {"task": "id"}}}) as chest:
@@ -21,7 +29,6 @@ CHEST_LANGUAGE, CHEST_TEAM_URL, CHEST_PUBLIC_URL); close restores it."""
 
 from __future__ import annotations
 
-import base64
 import datetime
 import http.server
 import json
@@ -37,12 +44,47 @@ from dataclasses import dataclass
 from types import TracebackType
 from typing import Any
 
-from . import _signed, members as _members
+from . import _fakeconnectors, _fakefiles, _fakefolders, _signed, members as _members
 from ._eventrules import CLOCK_SKEW, EVENT_WINDOW, ITEM_ID, MAX_DATA, ROLE, TOOL_NAME, format_instant, instant_of, is_audience, is_declared_data, is_tool_event_type
+from ._fake import Refusal as _Refusal, Reply, Request, Tickets, new_id as _new_id, said
+from ._fakeai import FakeAi, FakeAiCall, FakeAiModel, FakeAiReply, FakeToolCall
+from ._fakeconnectors import FakeCheckout, FakeConnectors, FakeMail, FakePortal
+from ._fakefiles import FakeFile, Files
+from ._fakefolders import FakeDocument, FakeDocumentOpen, FakeFolder, FakeFolders
+from ._fakerealtime import FakePage, FakePublished, FakeRealtime, FakeSent
+from ._fakesealed import FakeOpen, Sealed
 from .events import ERASURE_ID
 from .member import GROUP_ID, LANGUAGE, MEMBER_ID, Member, sign_assertion
+from .visitors import Visitor, sign_visitor
 
-__all__ = ["FakeChest", "FakeEmitted", "FakeFormer", "FakeGroup", "FakeNotification", "sign_assertion"]
+__all__ = [
+    "FakeAi",
+    "FakeAiCall",
+    "FakeAiModel",
+    "FakeAiReply",
+    "FakeCheckout",
+    "FakeChest",
+    "FakeConnectors",
+    "FakeDocument",
+    "FakeDocumentOpen",
+    "FakeEmitted",
+    "FakeFile",
+    "FakeFolder",
+    "FakeFolders",
+    "FakeFormer",
+    "FakeGroup",
+    "FakeMail",
+    "FakeNotification",
+    "FakeOpen",
+    "FakePage",
+    "FakePortal",
+    "FakePublished",
+    "FakeRealtime",
+    "FakeSent",
+    "FakeToolCall",
+    "sign_assertion",
+    "sign_visitor",
+]
 
 
 @dataclass(frozen=True)
@@ -96,8 +138,9 @@ class FakeEmitted:
     cause: str | None
 
 
-_BASE32 = "abcdefghijklmnopqrstuvwxyz234567"
-_MAX_BODY = 1 << 20
+# The largest body read: a document of the folders. Beyond, and for a call of
+# JSON beyond its own, the rest is read and dropped, and the call refused.
+_MAX_BODY, _MAX_JSON = _fakefolders.MAX_DOCUMENT, 1 << 20
 _MAX_TITLE, _MAX_TEXT, _MAX_PATH, _MAX_COUNT, _MAX_ROLES = 80, 280, 512, 9999, 16
 _KEY = re.compile(r"[a-z0-9._:-]{1,64}")
 _PATH = re.compile(r"/chest([/?#][\x21-\x5b\x5d-\x7e]*)?")
@@ -107,10 +150,6 @@ _FIELD = re.compile(r"[a-z][A-Za-z0-9]{0,39}")
 _KINDS = ("id", "text", "number", "boolean", "time", "date", "member", "members")
 _EMIT_KEYS = frozenset({"type", "data", "subject", "key", "occurredAt", "audience", "cause"})
 _ENVIRONMENT = ("CHEST_API", "CHEST_TOKEN", "CHEST_TOOL", "CHEST_ORGANIZATION", "CHEST_TIME_ZONE", "CHEST_LANGUAGE", "CHEST_TEAM_URL", "CHEST_PUBLIC_URL")
-
-
-def _new_id(prefix: str) -> str:
-    return prefix + "".join(secrets.choice(_BASE32) for _ in range(26))
 
 
 def _clean_title(text: str) -> str:
@@ -141,29 +180,32 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
-class _Refusal(Exception):
-    def __init__(self, status: int, code: str) -> None:
-        super().__init__(code)
-        self.status, self.code = status, code
-
-
 class FakeChest:
     """A fake Chest in the test's process. It is given the members who have
     the tool, those it had who no longer have it (former), its groups, the
     capabilities its version holds (a capability left out answers 403;
-    members and notifications by default, members.email to read the
-    addresses, members.groups to see every group), the roles the tool
-    declares, the events it receives (["member.*"] by default, [] to answer
-    an acknowledgment 403), the events it emits (chest.json "emits": none
-    by default, which answers an emit 403), and what the Chest is (the
-    chest module: "Test organization", UTC and English by default; the tool
-    at https://<tool>-chest.chest.test, its public part at
+    members, files, notifications and ai by default, members.email to read
+    the addresses, members.groups to see every group), the roles the tool
+    declares (any a value is sealed for, when not said), the events it
+    receives (["member.*"] by default, [] to answer an acknowledgment 403 —
+    unless it holds visitors, whose erasures it always acknowledges), the
+    events it emits (chest.json "emits": none by default, which answers an
+    emit 403), the files it keeps by name, the folders of Files it gives
+    (FakeFolders), its AI (FakeAi), its connectors (FakeConnectors: both
+    connected by default), its realtime (FakeRealtime: the channels of its
+    chest.json), and what the Chest is (the chest module: "Test
+    organization", UTC and English by default; the tool at
+    https://<tool>-chest.chest.test, its public part at
     https://<tool>.chest.test when public).
 
     It keeps what a test reads: ``members``, ``former`` and ``groups`` (a
     test may change them), the ``notifications`` the tool sent, in the order
     sent, a replaced one last; each member's badge (``badges``); the
-    ``erasures`` the tool acknowledged; the events it ``emitted``, in order.
+    ``erasures`` the tool acknowledged; the events it ``emitted``, in order;
+    its ``files``; its ``opens`` of sealed values, in order; and, in
+    ``folders``, ``ai``, ``connectors`` and ``realtime``, what each says it
+    keeps. ``full``, set by a test, has every write of a file refused as the
+    Chest refuses one when its server's volume is full (507 storage_full).
     Its members are those who have the tool: the others are skipped. Use it
     as a context manager, or call close."""
 
@@ -174,10 +216,15 @@ class FakeChest:
         members: Iterable[Member] = (),
         former: Iterable[FakeFormer] = (),
         groups: Iterable[FakeGroup] = (),
-        capabilities: Iterable[str] = ("members", "notifications"),
+        capabilities: Iterable[str] = ("members", "files", "notifications", "ai"),
         roles: Iterable[str] | None = None,
         receives: Iterable[str] = ("member.*",),
         emits: Mapping[str, Mapping[str, Any]] | None = None,
+        files: Mapping[str, FakeFile | bytes | str] | None = None,
+        folders: FakeFolders | None = None,
+        ai: FakeAi | None = None,
+        connectors: FakeConnectors | None = None,
+        realtime: FakeRealtime | None = None,
         organization: str = "Test organization",
         time_zone: str = "UTC",
         language: str = "en",
@@ -186,7 +233,7 @@ class FakeChest:
         if not TOOL_NAME.fullmatch(tool):
             raise ValueError("FakeChest: a tool's name is lowercase letters, digits and dashes")
         self.tool = tool
-        self.token = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode("ascii")
+        self.token = secrets.token_urlsafe(32)
         self.members: list[Member] = list(members)
         self.former: list[FakeFormer] = list(former)
         self.groups: list[FakeGroup] = list(groups)
@@ -195,7 +242,17 @@ class FakeChest:
         self.erasures: list[str] = []
         self.emitted: list[FakeEmitted] = []
         self._capabilities = frozenset(capabilities)
-        self._roles = None if roles is None else frozenset(roles)
+        self.roles = None if roles is None else frozenset(roles)
+        self.tickets = Tickets()
+        self.full = False
+        self._files = Files(self, files or {})
+        self.files = self._files.kept
+        self.folders = folders or FakeFolders()
+        self._sealed = Sealed(self, tool)
+        self.opens = self._sealed.opens
+        self.ai = ai or FakeAi()
+        self.connectors = connectors or FakeConnectors()
+        self.realtime = realtime or FakeRealtime()
         self._receives = tuple(receives)
         self._emits = dict(emits or {})
         for type, declared in self._emits.items():
@@ -266,19 +323,27 @@ class FakeChest:
 
     def headers(self, member: Member) -> dict[str, str]:
         """The headers of a request of that member, as the Chest's front
-        sends them to the tool: the assertion, valid 60 seconds."""
-        return {"Chest-Member": sign_assertion(member, self.token, self.tool)}
+        sends them to the tool: the assertion, and the ticket that opens
+        sealed values and reaches folders for them, both valid 60 seconds."""
+        return {"Chest-Member": sign_assertion(member, self.token, self.tool), "Chest-Opener": self.tickets.sign(member.id)}
+
+    def visitor_headers(self, visitor: Visitor) -> dict[str, str]:
+        """The headers of a request of the public part by that visitor: the
+        assertion, valid 60 seconds. It is signed as given: one the Chest
+        would never send makes visitors.visitor refuse it."""
+        return {"Chest-Visitor": sign_visitor(visitor, self.token, self.tool)}
 
     def event(self, type: str, data: Mapping[str, Any], *, source: str | None = None, subject: str | None = None, audience: Sequence[str] | None = None, id: str | None = None, occurred_at: str | None = None) -> tuple[dict[str, str], bytes]:
         """The headers and the body of a delivery to POST /chest-events: an
-        event of the members' lifecycle, its type and data; or, with source
+        event of the Chest — of the members' lifecycle, of the folders, of
+        the payments, of the visitors —, its type and data; or, with source
         (the publisher's name), an event of another tool, its subject (none
         by default) and its audience (everyone by default, or the members
         of this tool who may see it). Its id (a new evt_… by default) and
         when it happened (now by default) may be named, to deliver the same
         event twice. It is signed as given: an envelope the Chest would
-        never send makes handle refuse it. A member.erased is one the tool
-        may acknowledge."""
+        never send makes handle refuse it. A member.erased or a
+        visitor.erased is one the tool may acknowledge."""
         id = id or _new_id("evt_")
         envelope: dict[str, Any] = {"id": id, "type": type}
         if source is not None:
@@ -289,9 +354,22 @@ class FakeChest:
                 envelope["subject"] = subject
             envelope["audience"] = "all" if audience is None else list(audience)
         envelope["data"] = dict(data)
-        if type == "member.erased" and isinstance(data.get("erasure"), str):
+        if type in ("member.erased", "visitor.erased") and isinstance(data.get("erasure"), str):
             self._told.add(data["erasure"])
         return self._signed(_signed.EVENTS, id, envelope)
+
+    def pay(self, session: str, *, paid: bool = True) -> tuple[dict[str, str], bytes]:
+        """The headers and the body of the delivery to POST /chest-events
+        that says a Checkout page the tool made was completed
+        (payments.checkout.completed), paid unless said otherwise. A
+        subscription paid has a customer the tool may open the portal for."""
+        made = next((c for c in self.connectors.checkouts if c.id == session), None)
+        if made is None:
+            raise ValueError(f"FakeChest: no Checkout page {session!r} was made by the tool")
+        data = _fakeconnectors.checkout_data(made, paid)
+        if paid and made.mode == "subscription":
+            self.connectors.customers.add(data["customer"])
+        return self.event("payments.checkout.completed", data)
 
     def run(self, name: str, *, id: str | None = None, scheduled_at: str | None = None, attempt: int = 1) -> tuple[dict[str, str], bytes]:
         """The headers and the body of a delivery to POST /chest-schedules:
@@ -307,7 +385,7 @@ class FakeChest:
         member's name: POST /chest-actions/<name>. Its id (a new act_… by
         default) may be named, to post the same call twice."""
         headers, body = self._signed(_signed.ACTIONS, id or _new_id("act_"), {"input": dict(input)})
-        return "/chest-actions/" + name, {**headers, **self.headers(member)}, body
+        return "/chest-actions/" + name, {**headers, "Chest-Member": sign_assertion(member, self.token, self.tool)}, body
 
     def _signed(self, channel: _signed.Channel, id: str, value: Mapping[str, Any]) -> tuple[dict[str, str], bytes]:
         body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -317,24 +395,61 @@ class FakeChest:
 
     def _serve(self, request: http.server.BaseHTTPRequestHandler) -> None:
         try:
-            length = int(request.headers.get("Content-Length") or 0)
-            if length > _MAX_BODY:
-                raise _Refusal(413, "too_large")
-            raw = request.rfile.read(length) if length else b""
+            left = int(request.headers.get("Content-Length") or 0)
+            raw = request.rfile.read(min(left, _MAX_BODY + 1))
+            left -= len(raw)
+            while left > 0 and (dropped := len(request.rfile.read(min(left, _MAX_JSON)))):
+                left -= dropped
             url = urllib.parse.urlsplit(request.path)
+            asked = Request(request.command, url.path, urllib.parse.parse_qs(url.query, keep_blank_values=True), request.headers, raw)
             with self._lock:
-                status, answer = self._route(request.command, url.path, urllib.parse.parse_qs(url.query, keep_blank_values=True), raw)
+                reply = self._answer(asked)
         except _Refusal as refused:
-            status, answer = refused.status, {"error": refused.code}
-        body = b"" if answer is None else json.dumps(answer, ensure_ascii=False).encode("utf-8")
-        request.send_response(status)
-        if answer is not None:
-            request.send_header("Content-Type", "application/json")
-        request.send_header("Content-Length", str(len(body)))
+            reply = refused.reply
+        request.send_response(reply.status)
+        for name, value in reply.headers.items():
+            request.send_header(name, value)
+        pieces = [reply.body] if isinstance(reply.body, bytes) else reply.body
+        if isinstance(reply.body, bytes):
+            request.send_header("Content-Length", str(len(reply.body)))
         request.end_headers()
-        request.wfile.write(body)
+        for piece in pieces:
+            request.wfile.write(piece)
 
-    def _route(self, method: str, path: str, query: Mapping[str, list[str]], raw: bytes) -> tuple[int, Any]:
+    def _answer(self, request: Request) -> Reply:
+        """The answer of one of its parts, by its path; a capability the
+        version does not hold is refused first."""
+        path = request.path
+        if path.startswith(_fakefiles.LINKS):
+            return self._files.front(request)
+        if path.startswith(("/d/", "/u/")):
+            return self.folders.host(self, request)
+        part = path.split("/")[1]
+        if part == "files":
+            self._need("files")
+            return self._files.api(request)
+        if part in ("folders", "documents"):
+            self._need("folders")
+            return self.folders.api(self, request)
+        if part == "sealed":
+            self._need("sealed")
+            return self._sealed.api(request)
+        if part == "ai":
+            self._need("ai")
+            return self.ai.api(request)
+        if part in ("mail", "payments"):
+            self._need(part)
+            if len(request.body) > _fakeconnectors.MAX_BODY:
+                raise _Refusal(400, "invalid_body")
+            return self.connectors.api(self, request)
+        if len(request.body) > _MAX_JSON:
+            raise _Refusal(413, "too_large")
+        if part == "realtime":
+            self._need("realtime")
+            return self.realtime.api(request)
+        return said(*self._route(request.method, path, request.query, request.body))
+
+    def _route(self, method: str, path: str, query: Mapping[str, Sequence[str]], raw: bytes) -> tuple[int, Any]:
         if path == "/events" or path.startswith("/erasures/"):
             return self._events(method, path, query, raw)
         if path in ("/members", "/groups") or path.startswith("/members/"):
@@ -383,7 +498,7 @@ class FakeChest:
             shown["email"] = member.email
         return shown
 
-    def _paging(self, query: Mapping[str, list[str]], allowed: Iterable[str]) -> tuple[str | None, int]:
+    def _paging(self, query: Mapping[str, Sequence[str]], allowed: Iterable[str]) -> tuple[str | None, int]:
         if any(name not in allowed or len(values) != 1 for name, values in query.items()):
             raise _Refusal(400, "invalid_query")
         limit = query.get("limit", ["100"])[0]
@@ -391,7 +506,7 @@ class FakeChest:
             raise _Refusal(400, "invalid_query")
         return query.get("after", [None])[0], int(limit)
 
-    def _list(self, query: Mapping[str, list[str]]) -> dict[str, Any]:
+    def _list(self, query: Mapping[str, Sequence[str]]) -> dict[str, Any]:
         after, limit = self._paging(query, ("after", "limit", "q", "role", "group"))
         kept = sorted(self.members, key=lambda m: (_fold(m.name), m.id))
         if "q" in query:
@@ -442,7 +557,7 @@ class FakeChest:
                 answer["unknown"].append(id)
         return answer
 
-    def _group_page(self, query: Mapping[str, list[str]]) -> dict[str, Any]:
+    def _group_page(self, query: Mapping[str, Sequence[str]]) -> dict[str, Any]:
         after, limit = self._paging(query, ("after", "limit"))
         have = {m.id for m in self.members}
         return self._cut([(g.id, {"id": g.id, "name": g.name, "size": len(have.intersection(g.members))}) for g in self._seen_groups()], after, limit, "groups")
@@ -532,7 +647,7 @@ class FakeChest:
             if not all(isinstance(r, str) and ROLE.fullmatch(r) for r in roles):
                 raise _Refusal(400, "invalid_role")
             seen = {g.id: g for g in self._seen_groups()}
-            declared = [r for r in roles if self._roles is None or r in self._roles]
+            declared = [r for r in roles if self.roles is None or r in self.roles]
             reached = [m for m in reached if m.role in declared or any(g in seen and m.id in seen[g].members for g in groups)]
         return [m.id for m in reached if m.id not in left_out]
 
@@ -547,12 +662,12 @@ class FakeChest:
 
     # Events (chest/toolevents).
 
-    def _events(self, method: str, path: str, query: Mapping[str, list[str]], raw: bytes) -> tuple[int, Any]:
+    def _events(self, method: str, path: str, query: Mapping[str, Sequence[str]], raw: bytes) -> tuple[int, Any]:
         if path.startswith("/erasures/"):
             id, done = path[len("/erasures/") :].removesuffix("/done"), path.endswith("/done")
             if method != "POST" or not done or query:
                 raise _Refusal(404, "not_found")
-            if not any(pattern in ("member.*", "member.erased") for pattern in self._receives):
+            if "visitors" not in self._capabilities and not any(pattern in ("member.*", "member.erased") for pattern in self._receives):
                 raise _Refusal(403, "capability_not_granted")
             if not ERASURE_ID.fullmatch(id):
                 raise _Refusal(400, "invalid_id")

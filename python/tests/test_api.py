@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import datetime
-import http.server
 import json
 import os
-import threading
 import unittest
 import unittest.mock
 from typing import Any
@@ -15,10 +13,7 @@ from chest_sdk.member import Member
 from chest_sdk.notifications import Notice, Words
 from chest_sdk.testing import FakeChest, FakeFormer, FakeGroup
 
-
-def mid(name: str) -> str:
-    return "mbr_" + name + "a" * (26 - len(name))
-
+from .support import Stub, mid
 
 SALES, STAFF = "grp_sales" + "a" * 21, "grp_staff" + "a" * 21
 CAMILLE = Member(mid("camille"), "Camille", "Martin", "Camille Martin", None, "editor", False, False, (), "fr", "Europe/Paris", "camille@example.test")
@@ -27,44 +22,6 @@ BOB = Member(mid("bob"), "Bob", "", "Bob", None, None, False, False, (), "en", "
 LEA = FakeFormer(mid("lea"), "Léa Dubois", "no_access")
 GONE = FakeFormer(mid("gone"))
 ERASED = FakeFormer(mid("erased"), status="erased")
-
-
-class Stub:
-    """A Chest that answers every call the same: what the client makes of
-    an answer, and what it sent."""
-
-    def __init__(self, status: int, body: bytes, headers: dict[str, str] | None = None) -> None:
-        stub = self
-        self.asked: list[tuple[str, str, bytes, str | None]] = []
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def log_message(self, format: str, *args: object) -> None:
-                pass
-
-            def _serve(self) -> None:
-                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                stub.asked.append((self.command, self.path, raw, self.headers.get("Content-Type")))
-                self.send_response(status)
-                for name, value in (headers or {}).items():
-                    self.send_header(name, value)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            do_GET = do_POST = do_PUT = _serve
-
-        self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
-        self.patch = unittest.mock.patch.dict(os.environ, {"CHEST_API": f"http://127.0.0.1:{self.server.server_address[1]}"})
-
-    def __enter__(self) -> Stub:
-        self.patch.start()
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        self.patch.stop()
-        self.server.shutdown()
-        self.server.server_close()
 
 
 class MembersTest(unittest.TestCase):

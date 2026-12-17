@@ -26,8 +26,9 @@ class WheelTest(unittest.TestCase):
             with zipfile.ZipFile(pathlib.Path(one, name)) as wheel:
                 self.assertIsNone(wheel.testzip())
                 names = wheel.namelist()
-                self.assertEqual(sorted(n for n in names if n.startswith("chest_sdk/")), sorted(f"chest_sdk/{p.name}" for p in (HERE / "chest_sdk").iterdir() if p.suffix == ".py" or p.name == "py.typed"))
+                self.assertEqual(sorted(n for n in names if n.startswith("chest_sdk/")), sorted(f"chest_sdk/{p.name}" for p in (HERE / "chest_sdk").iterdir() if p.suffix in (".py", ".js") or p.name == "py.typed"))
                 self.assertIn("chest_sdk/py.typed", names)
+                self.assertIn("chest_sdk/page.js", names)
                 self.assertTrue(all(entry.compress_type == zipfile.ZIP_STORED and entry.date_time == (1980, 1, 1, 0, 0, 0) for entry in wheel.infolist()))
                 self.assertIn(f"Version: {pack.version()}\n", wheel.read(f"chest_sdk-{pack.version()}.dist-info/METADATA").decode())
         self.assertEqual(pack.version(), json.loads((HERE.parent / "package.json").read_text())["version"])
@@ -39,12 +40,12 @@ class WheelTest(unittest.TestCase):
             name = pack.pack(work)
             digest = hashlib.sha256(pathlib.Path(work, name).read_bytes()).hexdigest()
             pathlib.Path(work, "requirements.txt").write_text(f"./{name} --hash=sha256:{digest}\n")
-            venv.create(pathlib.Path(work, ".venv"), with_pip=True)
+            venv.create(pathlib.Path(work, ".venv"), with_pip=True, symlinks=True)
             python = str(pathlib.Path(work, ".venv/bin/python"))
             pip = subprocess.run([python, "-m", "pip", "install", "--no-index", "--require-hashes", "--only-binary=:all:", "--no-cache-dir", "--disable-pip-version-check", "-r", "requirements.txt"], cwd=work, capture_output=True, text=True)
             self.assertEqual(pip.returncode, 0, pip.stdout + pip.stderr)
-            imported = subprocess.run([python, "-I", "-c", "import chest_sdk, importlib.metadata, importlib.resources\nfrom chest_sdk import actions, chest, database, errors, events, member, members, notifications, schedules, testing\nprint(importlib.metadata.version('chest-sdk'), importlib.resources.files('chest_sdk').joinpath('py.typed').is_file())"], cwd=work, capture_output=True, text=True)
-            self.assertEqual(imported.stdout.strip(), f"{pack.version()} True", imported.stderr)
+            imported = subprocess.run([python, "-I", "-c", "import chest_sdk, importlib.metadata, importlib.resources\nfrom chest_sdk import actions, ai, chest, database, errors, events, files, folders, mail, member, members, notifications, payments, realtime, schedules, sealed, testing, visitors\nprint(importlib.metadata.version('chest-sdk'), importlib.resources.files('chest_sdk').joinpath('py.typed').is_file(), b'export' in realtime.page_client())"], cwd=work, capture_output=True, text=True)
+            self.assertEqual(imported.stdout.strip(), f"{pack.version()} True True", imported.stderr)
 
 
 if __name__ == "__main__":

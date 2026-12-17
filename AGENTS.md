@@ -642,11 +642,10 @@ the tool on Python, from wheels only, each named with its SHA-256 in
 Everything this guide says holds, with Python's names: `member(request)`
 (`chest_sdk.member`) returns `None` for anyone the Chest did not assert;
 `events.handle`, `schedules.handle` and `actions.handle` take the headers and
-the body's bytes exactly as received; ids are what the tool stores. The
-Python client does not cover files, folders, sealed values, AI, realtime,
-mail, payments nor visitors yet: a Python tool that declares one calls the
-Chest's API itself, and one that holds `visitors` reads `Chest-Visitor` and
-acknowledges `visitor.erased` itself.
+the body's bytes exactly as received; ids are what the tool stores. The calls
+block: with FastAPI, write the routes that make them as plain `def`. A page
+imports the browser client of `realtime` from a path where the tool serves
+`realtime.page_client()`: there is no npm package to bundle.
 
 ## Contributing to this package
 
