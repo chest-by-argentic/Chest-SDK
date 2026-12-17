@@ -16,6 +16,7 @@ from .errors import CapabilityNotGranted, ChestError, NoConnector, ProviderRefus
 _LOCAL = r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+"
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 _ADDRESS = re.compile(rf"{_LOCAL}(?:\.{_LOCAL})*@{_LABEL}(?:\.{_LABEL})+")
+_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _DOTS = re.compile(r"(\.|%2e){1,2}", re.IGNORECASE)
 
 
@@ -27,6 +28,16 @@ def is_line(value: object, limit: int) -> TypeGuard[str]:
     """A text of one line: no control, reordering nor half a character, not
     blank."""
     return isinstance(value, str) and len(value) <= limit and value.strip() != "" and not any(unicodedata.category(c) in ("Cc", "Cf", "Cs") for c in value)
+
+
+def mail_text(value: object) -> str | None:
+    """The text of a mail as the Chest keeps it (chest/connectors,
+    Message.check), its line ends Unix ones: None for what it refuses — not
+    a text, blank, over 32 KiB, or with a control character but line feeds
+    and tabs."""
+    text = value.replace("\r\n", "\n") if isinstance(value, str) else ""
+    length = _api.utf8_length(text)
+    return None if text.strip() == "" or length is None or length > 32 << 10 or _CONTROLS.search(text) else text
 
 
 def is_path(path: object) -> TypeGuard[str]:

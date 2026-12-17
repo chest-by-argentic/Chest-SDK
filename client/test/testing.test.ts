@@ -150,6 +150,9 @@ test("its bounds and refusals are a Chest's", async () => {
     assert.equal((await files.move("notes/a.txt", "notes/b.txt")).name, "notes/b.txt");
     assert.equal((await files.move("notes/b.txt", "notes/a.txt")).name, "notes/a.txt");
     assert.ok((await files.uploadUrl("photos/", { maxSize: 1024, types: ["image/*"] })).url.startsWith(chest.api + "/_chest/files/upload/"));
+    // A folder is seven segments at most: the Chest names the file under it.
+    const grant = async (name: string) => (await fetch(chest.api + "/files/upload-url", { method: "POST", headers: { Authorization: "Bearer " + chest.token, "Content-Type": "application/json" }, body: JSON.stringify({ name }) })).status;
+    assert.deepEqual([await grant("a/b/c/d/e/f/g/"), await grant("a/b/c/d/e/f/g/h/"), await grant("a/b/c/d/e/f/g/h")], [200, 400, 200]);
     assert.deepEqual([...chest.files.keys()].sort(), ["hello.txt", "notes/a.txt"]);
     assert.ok((await files.url("notes/a.txt")).url.startsWith(chest.api + "/_chest/files/"));
     await assert.rejects(files.uploadUrl("big/", { maxSize: (32 << 20) + 1 }), TooLarge);

@@ -10,13 +10,13 @@ container still has no network::
     if mail.connected():
         mail.send(booking.email, "Your booking of 12 May", f"Your table is booked.\\n{chest.public_url()}/booking/{booking.id}", attachment=Attachment("booking.ics", "text/calendar", ics))
 
-A mail is one message to one address, in plain text (32 KiB at most), with
-at most one link, to the tool's own public part, and at most one attachment:
-a calendar entry (text/calendar, .ics) or a PDF (application/pdf, .pdf), 2
-MiB at most. Answers go where the owner said. A member of the Chest is never
-written this way (member_address): a member is told by a notification. A
-tool sends 30 mails a minute (RateLimited) and 300 a day (QuotaExceeded) at
-most.
+A mail is one message to one address, in plain text (32 KiB at most, no
+control character but line breaks and tabs), with at most one link, to the
+tool's own public part, and at most one attachment: a calendar entry
+(text/calendar, .ics) or a PDF (application/pdf, .pdf), 2 MiB at most.
+Answers go where the owner said. A member of the Chest is never written this
+way (member_address): a member is told by a notification. A tool sends 30
+mails a minute (RateLimited) and 300 a day (QuotaExceeded) at most.
 
 Errors: CapabilityNotGranted (403); NoConnector (503: the owner has not
 connected a mail provider — keep the tool usable without mail);
@@ -35,8 +35,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from . import _api
-from ._connectors import call, is_address, is_line
+from ._connectors import call, is_address, is_line, mail_text
 from .errors import ChestError, Unavailable
 from .files import content_bytes
 
@@ -59,7 +58,7 @@ class Sent:
 
 
 # The bounds of a Chest on a mail (chest/connectors).
-MAX_SUBJECT, MAX_TEXT, MAX_ATTACHMENT = 200, 32 << 10, 2 << 20
+MAX_SUBJECT, MAX_ATTACHMENT = 200, 2 << 20
 ATTACHMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}\.(ics|pdf)")
 ENDINGS = {"text/calendar": ".ics", "application/pdf": ".pdf"}
 
@@ -91,10 +90,10 @@ def send(to: str, subject: str, text: str, *, attachment: Attachment | None = No
         raise ChestError("invalid_to", 400, "a mail goes to one address")
     if not is_line(subject, MAX_SUBJECT) or subject != subject.strip():
         raise ChestError("invalid_subject", 400, "a subject is one line of 1 to 200 characters")
-    length = _api.utf8_length(text) if isinstance(text, str) else None
-    if length is None or length > MAX_TEXT or text.strip() == "":
-        raise ChestError("invalid_text", 400, "a text is plain, 32 KiB at most")
-    message: dict[str, Any] = {"to": to, "subject": subject, "text": text}
+    kept = mail_text(text)
+    if kept is None:
+        raise ChestError("invalid_text", 400, "a text is plain, 32 KiB at most, without control characters but line breaks and tabs")
+    message: dict[str, Any] = {"to": to, "subject": subject, "text": kept}
     if attachment is not None:
         message["attachment"] = _attached(attachment)
     id = call("mail", "/mail", message).get("id")

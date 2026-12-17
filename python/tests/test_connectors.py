@@ -63,7 +63,11 @@ class MailTest(unittest.TestCase):
         with answering({"id": "49a3999c"}) as stub:
             self.assertEqual(mail.send(**BOOKING, attachment=Attachment("booking.ics", "text/calendar", ICS)), mail.Sent("49a3999c"))
             mail.send(**BOOKING)
+            # The line ends are the Chest's, and what it bounds is the text
+            # it keeps.
+            mail.send(BOOKING["to"], BOOKING["subject"], "\tone\r\n" + "\r\n" * 32700)
         self.assertEqual(stub.asked[0][:2], ("POST", "/mail"))
+        self.assertEqual(json.loads(stub.asked.pop()[2])["text"], "\tone\n" + "\n" * 32700)
         self.assertEqual([json.loads(asked[2]) for asked in stub.asked], [{**BOOKING, "attachment": {"name": "booking.ics", "type": "text/calendar", "content": base64.b64encode(ICS.encode()).decode()}}, BOOKING])
 
     def test_a_malformed_mail_is_refused_before_anything_is_sent(self) -> None:
@@ -71,7 +75,7 @@ class MailTest(unittest.TestCase):
         bad: list[tuple[dict[str, Any], str]] = [
             *(({"to": to}, "invalid_to") for to in ("", "a@b.example, c@d.example", "Visitor <a@b.example>", "a@b.example\r\nBcc: x@evil.example", ["a@b.example"])),
             *(({"subject": subject}, "invalid_subject") for subject in ("", "a\nb", "x" * 201)),
-            *(({"text": text}, "invalid_text") for text in (" \n", "x" * ((32 << 10) + 1))),
+            *(({"text": text}, "invalid_text") for text in (" \n", "x" * ((32 << 10) + 1), "a\0b", "a\x07b", "a\x0bb", "a\rb", "a\x1bb", "a\x7fb", "a\x85b", "a\x9fb", "a\ud800b")),
             *(({"attachment": a}, "invalid_attachment") for a in (Attachment("a.html", html, "<b>"), Attachment("a.pdf", "text/calendar", ICS), Attachment("../a.pdf", "application/pdf", b"%PDF-"), Attachment("a.pdf", "application/pdf", bytes((2 << 20) + 1)), Attachment("a.ics", "text/calendar", ""))),
         ]
         with Stub(200, b"") as stub:
@@ -90,9 +94,10 @@ class MailTest(unittest.TestCase):
                 ({"text": "See https://elsewhere.example/offer"}, "invalid_link", 400),
                 ({"text": "https://tool.chest.test.elsewhere.example/"}, "invalid_link", 400),
                 ({"text": "https://tool.chest.test/a https://tool.chest.test/b"}, "invalid_link", 400),
-                ({"text": "a\x07b"}, "invalid_text", 400),
+                ({"text": '"https://tool.chest.test"'}, "invalid_link", 400),
                 ({"to": "Camille@Company.example"}, "member_address", 422),
                 ({"attachment": Attachment("a.pdf", "application/pdf", b"MZ\x90\x00")}, "invalid_attachment", 400),
+                ({"attachment": Attachment("a.ics", "text/calendar", b"BEGIN:VCALENDAR\xff")}, "invalid_attachment", 400),
             ]
             for change, code, status in bad:
                 with self.assertRaises(ChestError) as refused:

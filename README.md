@@ -942,8 +942,8 @@ write to anyone about anything in the company's name:
 
 - **one address**, never a list, and never a member of the Chest
   (`member_address`): a member is told by a [notification](#notifications--badges-and-inbox-items);
-- **plain text**, 32 KiB at most, a subject of one line of 1 to 200
-  characters;
+- **plain text**, 32 KiB at most, no control character but line breaks and
+  tabs, a subject of one line of 1 to 200 characters;
 - **at most one link**, and only to the tool's own public part
   (`chest.tool.publicUrl`): any other is `invalid_link`;
 - **at most one attachment**: a calendar entry (`text/calendar`, `.ics`) or a
@@ -1837,8 +1837,10 @@ the words around them are written here. `check/` is the workspace of
 
 `client/src` holds the modules, `client/index.ts` the package root,
 `client/test` the tests. `npm run build` compiles `client/index.ts`, the
-nine published modules (`errors`, `member`, `members`, `database`, `files`,
-`notifications`, `events`, `ai`, `testing`) and those they share (`api`, the Chest's API; `signed`, its signed deliveries; `eventrules`, the rules of events between tools) —
+published modules (one for each subpath of `exports` in `package.json`), those
+they share (`api`, the Chest's API; `signed`, its signed deliveries;
+`eventrules`, the rules of events between tools; `connectors`, what `mail` and
+`payments` ask alike) and the parts of `testing` (`testing-*`) —
 TypeScript strict, ES2022, NodeNext — into `dist/`: ESM `.js`, `.d.ts` and
 their maps. `member.ts` imports nothing but `node:*`, so that a tool may copy
 it alone.

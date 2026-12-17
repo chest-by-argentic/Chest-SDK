@@ -179,6 +179,9 @@ function paymentEvent(type: string, data: Record<string, unknown>): PaymentEvent
   return undefined;
 }
 
+const memberTypes: readonly string[] = ["member.updated", "access.revoked", "member.removed", "member.erased"] satisfies ChestEventType[];
+const isMemberType = (type: string): type is ChestEventType => memberTypes.includes(type);
+
 // chestEvent reads the envelope of an event of the Chest (its four keys):
 // the event when it is one this SDK reads, known false for a type of a
 // later Chest, null for one its type cannot say.
@@ -200,8 +203,9 @@ function chestEvent(e: Record<string, unknown>, id: string): { event: ChestEvent
     if (keys !== "deadline,erasure,id" || typeof data["id"] !== "string" || !visitorIdPattern.test(data["id"]) || typeof data["erasure"] !== "string" || !erasureIdPattern.test(data["erasure"]) || !instant(data["deadline"])) return null;
     return { known: true, event: { ...base, type: "visitor.erased", data: { id: data["id"], erasure: data["erasure"], deadline: data["deadline"] as string } } };
   }
-  // A type of the visitors of a later Chest, as any later type below.
-  if (typeof e["type"] === "string" && e["type"].startsWith("visitor.")) return { known: false };
+  // A type of a later Chest, whatever it carries: signed, so the tool
+  // accepts it, and ignores it.
+  if (!isMemberType(e["type"])) return { known: false };
   if (typeof data["id"] !== "string" || !memberIdPattern.test(data["id"])) return null;
   switch (e["type"]) {
     case "member.updated": {
@@ -216,8 +220,6 @@ function chestEvent(e: Record<string, unknown>, id: string): { event: ChestEvent
       if (keys !== "deadline,erasure,id" || typeof data["erasure"] !== "string" || !erasureIdPattern.test(data["erasure"]) || !instant(data["deadline"])) return null;
       return { known: true, event: { ...base, type: "member.erased", data: { id: data["id"], erasure: data["erasure"], deadline: data["deadline"] as string } } };
   }
-  // A type of a later Chest: signed, so the tool accepts it, and ignores it.
-  return { known: false };
 }
 
 const toolKeys = new Set(["id", "type", "source", "occurredAt", "subject", "audience", "data"]);

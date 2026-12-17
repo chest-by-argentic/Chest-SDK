@@ -45,6 +45,9 @@ test("send hands the mail over as given, its attachment in base64, and reads the
   assert.deepEqual((seen.at(-1)?.body as { attachment: unknown }).attachment, { name: "Invoice 12.pdf", type: "application/pdf", content: Buffer.from(pdf).toString("base64") });
   await mail.send(booking);
   assert.deepEqual(seen.at(-1)?.body, booking);
+  // The line ends are the Chest's, and what it bounds is the text it keeps.
+  await mail.send({ ...booking, text: "\tone\r\n" + "\r\n".repeat(32700) });
+  assert.equal((seen.at(-1)?.body as { text: string }).text, "\tone\n" + "\n".repeat(32700));
   reply = () => ({ status: 200, value: { connected: true } });
   assert.equal(await mail.connected(), true);
   assert.deepEqual(seen.at(-1), { method: "GET", url: "/mail", type: undefined, body: null });
@@ -62,6 +65,7 @@ test("send refuses what the Chest would refuse, before sending anything", async 
     [{ subject: "x".repeat(201) }, "invalid_subject"],
     [{ text: " \n" }, "invalid_text"],
     [{ text: "x".repeat((32 << 10) + 1) }, "invalid_text"],
+    ...["a\0b", "a\x07b", "a\x0bb", "a\rb", "a\x1bb", "a\x7fb", "a\x85b", "a\x9fb"].map((text): [Partial<mail.Message>, string] => [{ text }, "invalid_text"]),
     [{ attachment: { name: "a.html", type: "text/html" as "application/pdf", content: "<b>" } }, "invalid_attachment"],
     [{ attachment: { name: "a.pdf", type: "text/calendar", content: ics } }, "invalid_attachment"],
     [{ attachment: { name: "../a.pdf", type: "application/pdf", content: "%PDF-" } }, "invalid_attachment"],
@@ -111,7 +115,14 @@ test("a fake Chest keeps the mails a Chest would send, and refuses what it would
     await refused({ text: "https://tool.chest.test.elsewhere.example/" }, "invalid_link", 400);
     await refused({ text: "https://tool.chest.test/a https://tool.chest.test/b" }, "invalid_link", 400);
     await refused({ to: "Camille@Company.example" }, "member_address", 422);
+    await refused({ text: "\"https://tool.chest.test\"" }, "invalid_link", 400);
     await refused({ attachment: { name: "a.pdf", type: "application/pdf", content: "MZ\x90\x00" } }, "invalid_attachment", 400);
+    await refused({ attachment: { name: "a.ics", type: "text/calendar", content: Buffer.from("BEGIN:VCALENDAR\xff", "latin1") } }, "invalid_attachment", 400);
+    // A tool that asks without the SDK reads the same refusals.
+    for (const text of ["a\x07b", "a\rb", "a\x85b"]) {
+      const answer = await fetch(chest.api + "/mail", { method: "POST", headers: { Authorization: "Bearer " + chest.token, "Content-Type": "application/json" }, body: JSON.stringify({ ...booking, text }) });
+      assert.deepEqual([answer.status, await answer.json()], [400, { error: "invalid_text" }], JSON.stringify(text));
+    }
     assert.equal(chest.connectors.mails.length, 1);
     // The day's mails, then no more.
     await mail.send(booking);

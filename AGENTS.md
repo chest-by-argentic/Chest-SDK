@@ -123,7 +123,7 @@ await notifications.badge.set(task.assignee, openTasks - 1);
   Markdown, no HTML, no links in the text — the link is `path`.
 - `path` is under `/chest` (the tool's private part), never a full URL.
 - A badge is a state: set it to the true count whenever it changes; 0 clears.
-  Use `setMany` (500 at a time) after a batch change, not one `set` per row.
+  Use `setMany` after a batch change, not one `set` per row.
 - `skipped` (or `badge.set` → `false`) means the member does not have the
   tool: not an error.
 - Muting is invisible: a member who muted the tool is `delivered`. Never try

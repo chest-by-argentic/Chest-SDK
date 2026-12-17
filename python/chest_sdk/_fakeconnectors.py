@@ -13,9 +13,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from ._connectors import is_address, is_line, is_path
+from ._connectors import is_address, is_line, is_path, mail_text
 from ._fake import Chest, Refusal, Reply, Request, said
-from .mail import ATTACHMENT_NAME, ENDINGS, MAX_ATTACHMENT, MAX_SUBJECT, MAX_TEXT, Attachment
+from .mail import ATTACHMENT_NAME, ENDINGS, MAX_ATTACHMENT, MAX_SUBJECT, Attachment
 from .payments import CURRENCY, CUSTOMER, KEY, MAX_ITEMS, MAX_REFERENCE, Item, Mode, is_item
 
 MAX_BODY = 4 << 20
@@ -136,13 +136,12 @@ class FakeConnectors:
         raise Refusal(404, "not_found")
 
     def _mail(self, chest: Chest, message: dict[str, Any]) -> Reply:
-        to, subject, text = message.get("to"), message.get("subject"), message.get("text")
+        to, subject, text = message.get("to"), message.get("subject"), mail_text(message.get("text"))
         if not is_address(to):
             raise Refusal(400, "invalid_to")
         if not is_line(subject, MAX_SUBJECT) or subject != subject.strip():
             raise Refusal(400, "invalid_subject")
-        text = text.replace("\r\n", "\n") if isinstance(text, str) else ""
-        if text.strip() == "" or len(text.encode("utf-8", "surrogatepass")) > MAX_TEXT or re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]", text):
+        if text is None:
             raise Refusal(400, "invalid_text")
         attachment = _attachment(message["attachment"]) if "attachment" in message else None
         if not _links_to(text, os.environ.get("CHEST_PUBLIC_URL")):
@@ -201,6 +200,14 @@ class FakeConnectors:
         return said(200, {"id": session.id, "url": session.url})
 
 
+def _is_utf8(content: bytes) -> bool:
+    try:
+        content.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
 def _attachment(value: object) -> Attachment:
     """An attachment whose content is what its type says."""
     a = value if isinstance(value, dict) else {}
@@ -210,6 +217,6 @@ def _attachment(value: object) -> Attachment:
             content = base64.b64decode(a.get("content", ""), validate=True)
         except (binascii.Error, TypeError, ValueError):
             content = b""
-        if content.startswith(_HEADS[type]) and len(content) <= MAX_ATTACHMENT:
+        if content.startswith(_HEADS[type]) and len(content) <= MAX_ATTACHMENT and (type != "text/calendar" or _is_utf8(content)):
             return Attachment(name, type, content)
     raise Refusal(400, "invalid_attachment")
