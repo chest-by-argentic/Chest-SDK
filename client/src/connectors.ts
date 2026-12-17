@@ -10,6 +10,15 @@ import { CapabilityNotGranted, ChestError, NoConnector, ProviderRefused, QuotaEx
 export const addressPattern = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/u;
 export const isAddress = (value: unknown): value is string => typeof value === "string" && value.length <= 254 && value.indexOf("@") <= 64 && addressPattern.test(value);
 
+// mailText is the text of a mail as the Chest keeps it (chest/connectors,
+// Message.check), its line ends Unix ones: null for what it refuses — not a
+// text, blank, over 32 KiB, or with a control character but line feeds and
+// tabs.
+export function mailText(value: unknown): string | null {
+  const text = typeof value === "string" ? value.replaceAll("\r\n", "\n") : "";
+  return text.trim() === "" || Buffer.byteLength(text) > 32 << 10 || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u.test(text) ? null : text;
+}
+
 // refusal turns an answer of the connectors that is not a success into what
 // the tool tests.
 async function refusal(response: Response, capability: "mail" | "payments"): Promise<ChestError> {

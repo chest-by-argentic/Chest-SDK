@@ -1,10 +1,17 @@
 """What the Chest tells a server tool, and what the tool tells other tools
-of its Chest, on one route. Two kinds of events come to the tool's POST
+of its Chest, on one route. These events come to the tool's POST
 /chest-events, through its launcher only (never from the Internet), signed
 for this tool:
 
 - its members' lifecycle (member.updated, access.revoked, member.removed,
   member.erased), for a tool that declares "receives": ["member.*"];
+- the documents of the folders of Files it is given (folders.file.added,
+  folders.file.removed), for a tool that holds "folders";
+- what became of the payments it asked for (payments.checkout.completed,
+  .paid, .failed, .expired, payments.subscription.updated, .ended,
+  payments.invoice.paid, .failed), for a tool that holds "payments";
+- the accounts of its public deleted (visitor.erased), for a tool that holds
+  "visitors";
 - events between tools: those another tool of the Chest emits, of the
   types the tool declares in "receives"::
 
@@ -46,9 +53,33 @@ from . import _api, _signed, members
 from ._eventrules import CLOCK_SKEW, EVENT_WINDOW, ITEM_ID, MAX_DATA, TOOL_NAME, format_instant, instant_of, is_audience, is_tool_event_type
 from ._signed import MemorySeen, Seen
 from .errors import ChestError, TooLarge, Unavailable
+from .folders import DOCUMENT_ID
 from .member import MEMBER_ID
+from .visitors import VISITOR_ID
 
-__all__ = ["ERASURE_ID", "MAX_BODY", "AccessRevoked", "Emitted", "MemberErased", "MemberRemoved", "MemberUpdated", "MemorySeen", "Seen", "ToolEvent", "acknowledge_erasure", "emit", "handle", "verify"]
+__all__ = [
+    "ERASURE_ID",
+    "MAX_BODY",
+    "AccessRevoked",
+    "Emitted",
+    "FolderEventFile",
+    "FolderFileAdded",
+    "FolderFileRemoved",
+    "MemberErased",
+    "MemberRemoved",
+    "MemberUpdated",
+    "MemorySeen",
+    "PaymentCheckout",
+    "PaymentInvoice",
+    "PaymentSubscription",
+    "Seen",
+    "ToolEvent",
+    "VisitorErased",
+    "acknowledge_erasure",
+    "emit",
+    "handle",
+    "verify",
+]
 
 # The largest body of an event: read no more of a request before verify.
 MAX_BODY = _signed.EVENTS.max_body
@@ -105,6 +136,109 @@ class MemberErased:
 
 
 @dataclass(frozen=True)
+class FolderEventFile:
+    """A document of a folder of Files the tool is given, or of a folder
+    inside it, as an event names it: never who added or removed it."""
+
+    id: str
+    name: str
+    type: str
+    size: int
+
+
+@dataclass(frozen=True)
+class FolderFileAdded:
+    """A document was added to a folder: a new one, or a new version of one."""
+
+    id: str
+    occurred_at: str
+    folder: str
+    file: FolderEventFile
+    type: Literal["folders.file.added"] = field(default="folders.file.added", init=False)
+
+
+@dataclass(frozen=True)
+class FolderFileRemoved:
+    """A document was removed to Recently removed."""
+
+    id: str
+    occurred_at: str
+    folder: str
+    file: FolderEventFile
+    type: Literal["folders.file.removed"] = field(default="folders.file.removed", init=False)
+
+
+@dataclass(frozen=True)
+class PaymentCheckout:
+    """What became of a Checkout page the tool made (payments.checkout): the
+    session, the tool's reference for it ("" when it gave none), whether it
+    is paid, its total in the currency's smallest unit, and the Stripe
+    customer and subscription it made ("" for none). completed: the customer
+    went through the page — paid, or with a delayed payment method (a bank
+    debit) not yet: then paid or failed tells which; expired: they never
+    did."""
+
+    id: str
+    occurred_at: str
+    type: Literal["payments.checkout.completed", "payments.checkout.paid", "payments.checkout.failed", "payments.checkout.expired"]
+    session: str
+    reference: str
+    mode: Literal["payment", "subscription"]
+    paid: bool
+    amount: int
+    currency: str
+    customer: str
+    subscription: str
+    email: str
+
+
+@dataclass(frozen=True)
+class PaymentSubscription:
+    """A subscription the tool made changed (updated: Stripe's status of it —
+    active, past_due, canceled… — and whether it ends with the period paid)
+    or is over (ended)."""
+
+    id: str
+    occurred_at: str
+    type: Literal["payments.subscription.updated", "payments.subscription.ended"]
+    subscription: str
+    customer: str
+    status: str
+    ending: bool
+
+
+@dataclass(frozen=True)
+class PaymentInvoice:
+    """A period of a subscription the tool made was paid, or its payment
+    failed: the invoice and its amount in the currency's smallest unit."""
+
+    id: str
+    occurred_at: str
+    type: Literal["payments.invoice.paid", "payments.invoice.failed"]
+    invoice: str
+    subscription: str
+    customer: str
+    amount: int
+    currency: str
+
+
+@dataclass(frozen=True)
+class VisitorErased:
+    """An account of the tool's public was deleted — by its visitor, by the
+    owner of the Chest, or because it was never used —: delete or anonymise
+    what the tool keeps under that visitor's id before deadline, then
+    acknowledge_erasure(erasure). The Chest tells it again every few days
+    until the tool does, and shows the owner what is late."""
+
+    id: str
+    occurred_at: str
+    visitor: str
+    erasure: str
+    deadline: str
+    type: Literal["visitor.erased"] = field(default="visitor.erased", init=False)
+
+
+@dataclass(frozen=True)
 class ToolEvent:
     """An event another tool of the Chest told (emit): its id ("evt_…", the
     same on every delivery of it), its type, the tool that told it (source,
@@ -124,7 +258,8 @@ class ToolEvent:
     data: Mapping[str, Any]
 
 
-ChestEvent = MemberUpdated | AccessRevoked | MemberRemoved | MemberErased
+MemberEvent = MemberUpdated | AccessRevoked | MemberRemoved | MemberErased
+ChestEvent = MemberEvent | FolderFileAdded | FolderFileRemoved | PaymentCheckout | PaymentSubscription | PaymentInvoice | VisitorErased
 ReceivedEvent = ChestEvent | ToolEvent
 
 
@@ -142,11 +277,48 @@ def _instant(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and len(value) <= 40 and instant_of(value) is not None
 
 
+def _texts(data: dict[str, Any], *names: str) -> bool:
+    return all(isinstance(data[name], str) and len(data[name]) <= 512 for name in names)
+
+
+def _payment_event(type: str, data: dict[str, Any], id: str, at: str) -> PaymentCheckout | PaymentSubscription | PaymentInvoice | Literal["later"] | None:
+    """An event of the tool's payments, by its type: None for data that is
+    not its type's, "later" for a type of a later Chest."""
+    match type:
+        case "payments.checkout.completed" | "payments.checkout.paid" | "payments.checkout.failed" | "payments.checkout.expired":
+            if data.keys() != {"session", "reference", "mode", "paid", "amount", "currency", "customer", "subscription", "email"} or not _texts(data, "session", "reference", "currency", "customer", "subscription", "email") or data["session"] == "" or data["mode"] not in ("payment", "subscription") or not isinstance(data["paid"], bool) or not _cents(data["amount"]):
+                return None
+            return PaymentCheckout(id, at, type, **data)
+        case "payments.subscription.updated" | "payments.subscription.ended":
+            if data.keys() != {"subscription", "customer", "status", "ending"} or not _texts(data, "subscription", "customer", "status") or data["subscription"] == "" or not isinstance(data["ending"], bool):
+                return None
+            return PaymentSubscription(id, at, type, **data)
+        case "payments.invoice.paid" | "payments.invoice.failed":
+            if data.keys() != {"invoice", "subscription", "customer", "amount", "currency"} or not _texts(data, "invoice", "subscription", "customer", "currency") or data["invoice"] == "" or not _cents(data["amount"]):
+                return None
+            return PaymentInvoice(id, at, type, **data)
+    return "later"
+
+
+def _cents(value: object) -> bool:
+    return _signed.integer(value) and value >= 0
+
+
+def _folder_file(data: dict[str, Any]) -> tuple[str, FolderEventFile] | None:
+    """The folder and the document of an event of the folders of Files."""
+    folder, file = data.get("folder"), data.get("file")
+    if data.keys() != {"folder", "file"} or not isinstance(folder, str) or not DOCUMENT_ID.fullmatch(folder) or not isinstance(file, dict) or file.keys() != {"id", "name", "type", "size"}:
+        return None
+    id, name, type, size = file["id"], file["name"], file["type"], file["size"]
+    if not isinstance(id, str) or not DOCUMENT_ID.fullmatch(id) or not isinstance(name, str) or not 1 <= len(name) <= 1024 or not isinstance(type, str) or len(type) > 255 or not _signed.integer(size) or size < 0:
+        return None
+    return folder, FolderEventFile(id, name, type, size)
+
+
 def _chest_event(e: dict[str, Any], id: str) -> ChestEvent | Literal["later"] | None:
     """The envelope of an event of the Chest (its four keys): the event when
-    it is one this SDK reads, "later" for a type of a later Chest (or of a
-    capability this client does not carry), None for one its type cannot
-    say."""
+    it is one this SDK reads, "later" for a type of a later Chest, None for
+    one its type cannot say."""
     data = e.get("data")
     if len(e) != 4 or not isinstance(e.get("type"), str) or not _instant(e.get("occurredAt")) or not isinstance(data, dict):
         return None
@@ -161,11 +333,20 @@ def _chest_event(e: dict[str, Any], id: str) -> ChestEvent | Literal["later"] | 
         if data.keys() != {"id"} or not _member(who):
             return None
         return AccessRevoked(id, at, who) if e["type"] == "access.revoked" else MemberRemoved(id, at, who)
-    if e["type"] == "member.erased":
+    if e["type"] in ("member.erased", "visitor.erased"):
         erasure, deadline = data.get("erasure"), data.get("deadline")
-        if data.keys() != {"id", "erasure", "deadline"} or not _member(who) or not isinstance(erasure, str) or not ERASURE_ID.fullmatch(erasure) or not _instant(deadline):
+        if data.keys() != {"id", "erasure", "deadline"} or not isinstance(erasure, str) or not ERASURE_ID.fullmatch(erasure) or not _instant(deadline):
             return None
-        return MemberErased(id, at, who, erasure, deadline)
+        if e["type"] == "visitor.erased":
+            return VisitorErased(id, at, who, erasure, deadline) if isinstance(who, str) and VISITOR_ID.fullmatch(who) else None
+        return MemberErased(id, at, who, erasure, deadline) if _member(who) else None
+    if e["type"] in ("folders.file.added", "folders.file.removed"):
+        told = _folder_file(data)
+        if told is None:
+            return None
+        return FolderFileAdded(id, at, *told) if e["type"] == "folders.file.added" else FolderFileRemoved(id, at, *told)
+    if e["type"].startswith("payments."):
+        return _payment_event(e["type"], data, id, at)
     # Signed, so the tool accepts it, and ignores it.
     return "later"
 
@@ -230,9 +411,9 @@ def handle(headers: object, body: bytes, handlers: Mapping[str, Callable[[Any], 
     status to answer the Chest. 401 for a delivery that is not the Chest's;
     204 for an event handled, one already seen (seen.has), a type without a
     handler or a type of the Chest this SDK does not know. handlers maps a
-    type — a member type ("access.revoked"), given its own event, or a type
-    of another tool ("quote.accepted"), given a ToolEvent — to what handles
-    it. A handler that raises leaves the event unseen and handle raises:
+    type — of a member, of the folders, of the payments or of the visitors
+    ("access.revoked", "payments.checkout.paid"), given its own event, or of
+    another tool ("quote.accepted"), given a ToolEvent — to what handles it. A handler that raises leaves the event unseen and handle raises:
     answer 500, the Chest delivers it again. seen is the store of the ids
     handled (MemorySeen by default, lost at a restart: give a durable one).
     An emit made by the handler of a tool event carries that event as its
@@ -254,8 +435,9 @@ def handle(headers: object, body: bytes, handlers: Mapping[str, Callable[[Any], 
             finally:
                 _handling.reset(token)
     else:
-        # A member changed or left: what lookup kept of them is stale.
-        members.forget()
+        if isinstance(event, MemberEvent):
+            # A member changed or left: what lookup kept of them is stale.
+            members.forget()
         if handler is not None:
             handler(event)
     store.add(event.id)
@@ -350,10 +532,11 @@ def emit(
 
 def acknowledge_erasure(erasure: str) -> None:
     """Tells the Chest the tool deleted or anonymised what it kept of the
-    person of that erasure (member.erased): the owner sees it done.
-    Acknowledging again is harmless. Errors: ChestError erasure_not_found
-    (404, an erasure this tool was not told of), invalid_id (400),
-    CapabilityNotGranted (403: the version does not receive member events),
+    person of that erasure — a member (member.erased) or a visitor
+    (visitor.erased) —: the owner sees it done. Acknowledging again is
+    harmless. Errors: ChestError erasure_not_found (404, an erasure this
+    tool was not told of), invalid_id (400), CapabilityNotGranted (403: the
+    version neither receives member events nor holds visitors),
     Unavailable."""
     if not isinstance(erasure, str) or not ERASURE_ID.fullmatch(erasure):
         raise ChestError("invalid_id", 400, "invalid erasure identifier")

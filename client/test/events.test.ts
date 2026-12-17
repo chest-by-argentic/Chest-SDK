@@ -115,13 +115,27 @@ test("a delivery that is not the Chest's for this tool is refused", async () => 
     // A signed envelope that says what an event of its type cannot say.
     const bad = capture();
     await chest.deliver({ type: "member.updated", data: { id: camille.id, changed: ["password" as "name"] } }, bad.tool);
+    for (const type of ["member.updated", "access.revoked", "member.removed"]) await chest.deliver({ type, data: {} } as unknown as Parameters<typeof chest.deliver>[0], bad.tool);
     await chest.deliver({ type: "member.erased", data: { id: camille.id, erasure: "era_x", deadline: "soon" } }, bad.tool);
     for (const request of bad.requests) assert.equal(await events.handle(request, {}), 401);
     // A type of a later Chest, signed: accepted, and ignored.
     const later = capture();
-    await chest.deliver({ type: "member.aliased", data: { id: camille.id } } as unknown as Parameters<typeof chest.deliver>[0], later.tool);
-    assert.equal(await events.handle(later.requests[0]!.clone(), {}), 204);
-    assert.equal(await events.verify(later.requests[0]!), null);
+    for (const event of [
+      { type: "member.aliased", data: { id: camille.id } },
+      { type: "folders.folder.renamed", data: { folder: "a".repeat(32), name: "Quotes" } },
+      { type: "storage.full", data: {} },
+    ]) await chest.deliver(event as unknown as Parameters<typeof chest.deliver>[0], later.tool);
+    assert.equal(later.requests.length, 3);
+    for (const request of later.requests) {
+      assert.equal(await events.handle(request.clone(), {}), 204);
+      assert.equal(await events.verify(request), null);
+    }
+    // But an envelope no Chest writes is refused, whatever its type.
+    const malformed = capture();
+    await chest.deliver({ type: "storage.full", data: "full" } as unknown as Parameters<typeof chest.deliver>[0], malformed.tool);
+    await chest.deliver({ type: "storage.full", data: {}, occurredAt: "soon" } as unknown as Parameters<typeof chest.deliver>[0], malformed.tool);
+    assert.equal(malformed.requests.length, 2);
+    for (const request of malformed.requests) assert.equal(await events.handle(request, {}), 401);
   } finally {
     await chest.close();
   }

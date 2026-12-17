@@ -1,7 +1,7 @@
 """What the Chest itself signed (chest/toolfront, Go: TestMemberAssertionVector,
-TestEventSignatureVector, TestRunSignatureVector, TestActionSignatureVector)
-for the tool "web", at 1790000000, with the instance key 00 01 … 1f. The
-vectors are kept once, where the Go tests say to update them: in the
+TestEventSignatureVector, TestRunSignatureVector, TestActionSignatureVector,
+TestVisitorAssertionVector) for the tool "web", at 1790000000, with the
+instance key 00 01 … 1f. The vectors are kept once, where the Go tests say to update them: in the
 TypeScript tests of this repository (client/test). These tests read them
 there, so that both clients are held to the same bytes of the Chest and a
 vector regenerated for one is regenerated for the other."""
@@ -36,6 +36,7 @@ EVENT = (_constant("events.test.ts", "signedByChest"), _constant("events.test.ts
 RUN = (_constant("schedules.test.ts", "signedByChest"), _constant("schedules.test.ts", "signedBody").encode())
 CALL = (_constant("actions.test.ts", "signedByChest"), _constant("actions.test.ts", "signedBody").encode())
 CALL_MEMBER = _constant("actions.test.ts", "memberByChest")
+VISITOR = _constant("visitors.test.ts", "signedByChest")
 
 
 @contextmanager

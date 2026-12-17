@@ -942,8 +942,8 @@ write to anyone about anything in the company's name:
 
 - **one address**, never a list, and never a member of the Chest
   (`member_address`): a member is told by a [notification](#notifications--badges-and-inbox-items);
-- **plain text**, 32 KiB at most, a subject of one line of 1 to 200
-  characters;
+- **plain text**, 32 KiB at most, no control character but line breaks and
+  tabs, a subject of one line of 1 to 200 characters;
 - **at most one link**, and only to the tool's own public part
   (`chest.tool.publicUrl`): any other is `invalid_link`;
 - **at most one attachment**: a calendar entry (`text/calendar`, `.ics`) or a
@@ -1798,17 +1798,9 @@ A tool written in Python (`"runtime": "python"`, contract 0.8) embeds
 standard library alone, vendored into the tool as a hashed wheel. It is
 released with this package, under the same version.
 
-It has the modules `member`, `chest`, `database`, `members`,
-`notifications`, `events`, `schedules`, `actions`, `errors` and `testing`.
-It does **not** have `files`, `folders`, `sealed`, `ai`, `realtime`,
-`mail`, `payments` nor `visitors`: a Python tool that declares one of
-those capabilities calls the Chest's API itself, as this page describes
-each call, and reads the `Chest-Visitor` header itself. The events it has
-no reader for — `folders.*`, `payments.*`, `visitor.erased` — are verified
-and answered `204` without a handler; a Python tool that holds `visitors`
-must still erase what it kept and acknowledge each erasure
-(`events.acknowledge_erasure(erasure)`, `POST /erasures/{erasure}/done`), or the Chest tells it again and shows
-the owner what is late.
+It has every module of this package, with Python's names; its page says the
+few differences, how a FastAPI tool uses it, and how the browser client of
+`realtime` is served without npm.
 
 ## What this repository is not
 
@@ -1836,15 +1828,19 @@ npm run check:package  # npm pack both packages, the SDK under 320 KiB, install 
 `contract/contract.json`, `check/check.wasm.gz` and
 `check/check.wasm.sha256` are written by the Chest's repository
 (`scripts/build-contract.mjs`) from the code that decides; never edit them
-here. `npm run contract` renders the parts of `contract/README.md` they say;
+here. `npm run page-client` renders `python/chest_sdk/page.js`, the browser
+client of `realtime` a Python tool serves, from `client/src/realtime-client.ts`
+(`npm test` refuses one that differs). `npm run contract` renders the parts of `contract/README.md` they say;
 the words around them are written here. `check/` is the workspace of
 `@argentic/chest-check`, released with the SDK under the same version
 (`PUBLISHING.md`); `check/src/cli.ts` is the `chest` command.
 
 `client/src` holds the modules, `client/index.ts` the package root,
 `client/test` the tests. `npm run build` compiles `client/index.ts`, the
-nine published modules (`errors`, `member`, `members`, `database`, `files`,
-`notifications`, `events`, `ai`, `testing`) and those they share (`api`, the Chest's API; `signed`, its signed deliveries; `eventrules`, the rules of events between tools) —
+published modules (one for each subpath of `exports` in `package.json`), those
+they share (`api`, the Chest's API; `signed`, its signed deliveries;
+`eventrules`, the rules of events between tools; `connectors`, what `mail` and
+`payments` ask alike) and the parts of `testing` (`testing-*`) —
 TypeScript strict, ES2022, NodeNext — into `dist/`: ESM `.js`, `.d.ts` and
 their maps. `member.ts` imports nothing but `node:*`, so that a tool may copy
 it alone.

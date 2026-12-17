@@ -1,4 +1,4 @@
-import { call, isAddress } from "./connectors.js";
+import { call, isAddress, mailText } from "./connectors.js";
 import { ChestError, Unavailable } from "./errors.js";
 
 // Mail to people outside the Chest — a visitor who booked, a customer who
@@ -10,13 +10,14 @@ import { ChestError, Unavailable } from "./errors.js";
 //
 //   import * as mail from "@argentic/chest-sdk/mail";
 //   if (await mail.connected()) {
-//     await mail.send({ to: booking.email, subject: "Your booking of 12 May", text: `Your table is booked.\n${chest.publicUrl}/booking/${booking.id}`, attachment: { name: "booking.ics", type: "text/calendar", content: ics } });
+//     await mail.send({ to: booking.email, subject: "Your booking of 12 May", text: `Your table is booked.\n${chest.tool.publicUrl}/booking/${booking.id}`, attachment: { name: "booking.ics", type: "text/calendar", content: ics } });
 //   }
 //
-// A mail is one message to one address, in plain text (32 KiB at most), with
-// at most one link, to the tool's own public part, and at most one
-// attachment: a calendar entry (text/calendar, .ics) or a PDF
-// (application/pdf, .pdf), 2 MiB at most. Answers go where the owner said.
+// A mail is one message to one address, in plain text (32 KiB at most, no
+// control character but line breaks and tabs), with at most one link, to the
+// tool's own public part, and at most one attachment: a calendar entry
+// (text/calendar, .ics) or a PDF (application/pdf, .pdf), 2 MiB at most.
+// Answers go where the owner said.
 // A member of the Chest is never written this way (member_address): a
 // member is told by a notification. A tool sends 30 mails a minute
 // (RateLimited) and 300 a day (QuotaExceeded) at most.
@@ -38,7 +39,7 @@ export type Attachment = { name: string; type: "text/calendar" | "application/pd
 export type Message = { to: string; subject: string; text: string; attachment?: Attachment };
 
 // The bounds of a Chest on a mail (chest/connectors).
-const maxSubject = 200, maxText = 32 << 10, maxAttachment = 2 << 20;
+const maxSubject = 200, maxAttachment = 2 << 20;
 const attachmentName = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}\.(ics|pdf)$/u;
 
 // connected says whether the Chest's owner connected a mail provider: a
@@ -53,10 +54,11 @@ export async function connected(): Promise<boolean> {
 // provider's identifier of it: handed over, not yet delivered — a provider
 // tells its own dashboard what bounced.
 export async function send(message: Message): Promise<{ id: string }> {
-  const { to, subject, text, attachment } = (message ?? {}) as Partial<Message>;
+  const { to, subject, text: written, attachment } = (message ?? {}) as Partial<Message>;
   if (!isAddress(to)) throw new ChestError("invalid_to", 400, "a mail goes to one address");
   if (typeof subject !== "string" || [...subject].length < 1 || [...subject].length > maxSubject || /[\p{Cc}\p{Cf}]/u.test(subject) || subject !== subject.trim()) throw new ChestError("invalid_subject", 400, "a subject is one line of 1 to 200 characters");
-  if (typeof text !== "string" || text.trim() === "" || Buffer.byteLength(text) > maxText) throw new ChestError("invalid_text", 400, "a text is plain, 32 KiB at most");
+  const text = mailText(written);
+  if (text === null) throw new ChestError("invalid_text", 400, "a text is plain, 32 KiB at most, without control characters but line breaks and tabs");
   let attached: { name: string; type: string; content: string } | undefined;
   if (attachment !== undefined) {
     const { name, type, content } = (attachment ?? {}) as Partial<Attachment>;

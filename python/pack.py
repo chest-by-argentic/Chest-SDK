@@ -36,10 +36,10 @@ def version() -> str:
 
 
 def _files() -> list[tuple[str, bytes]]:
-    """What the wheel holds: the package's sources and its typing marker,
-    then its metadata."""
+    """What the wheel holds: the package's sources, the page's client and
+    the typing marker, then its metadata."""
     info = f"{_PACKAGE}-{version()}.dist-info"
-    sources = sorted(p for p in (_HERE / _PACKAGE).iterdir() if p.suffix == ".py" or p.name == "py.typed")
+    sources = sorted(p for p in (_HERE / _PACKAGE).iterdir() if p.suffix in (".py", ".js") or p.name == "py.typed")
     files = [(f"{_PACKAGE}/{p.name}", p.read_bytes()) for p in sources]
     files.append((f"{info}/METADATA", f"Metadata-Version: 2.1\nName: chest-sdk\nVersion: {version()}\nSummary: {_SUMMARY}\nHome-page: https://github.com/chest-by-argentic/Chest-SDK\nAuthor: Argentic\nLicense: MIT\nRequires-Python: {_REQUIRES_PYTHON}\n".encode()))
     files.append((f"{info}/WHEEL", b"Wheel-Version: 1.0\nGenerator: chest-sdk pack.py\nRoot-Is-Purelib: true\nTag: py3-none-any\n"))

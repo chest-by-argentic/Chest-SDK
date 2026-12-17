@@ -106,7 +106,7 @@ export type FakeOpen = { member: string; opened: number; refused: number };
 // folders of Files it gives (with the capability folders), its AI, its
 // connectors (with the capabilities mail and payments: both connected by
 // default), and what the Chest is
-// (the chest module: "Test organization", UTC, English and euros by default;
+// (the chest module: "Test organization", UTC and English by default;
 // the tool at https://<tool>-chest.chest.test, its public part at
 // https://<tool>.chest.test), and its realtime: the channels and feeds of
 // its chest.json, and who is in its membership tables.
@@ -518,7 +518,7 @@ export async function fakeChest(options: FakeChestOptions = {}): Promise<FakeChe
       if (url.pathname === "/files/upload-url") {
         const { name, max_size: maxSize, types, expires_in: expiresIn, public: visitor } = command;
         const folder = typeof name === "string" && name.endsWith("/");
-        if (typeof name !== "string" || !namePattern.test(folder ? name.slice(0, -1) : name) || (visitor === true && !folder)) return send(response, 400, { error: "invalid_name" });
+        if (typeof name !== "string" || !namePattern.test(folder ? name.slice(0, -1) : name) || (folder && name.split("/").length > 8) || (visitor === true && !folder)) return send(response, 400, { error: "invalid_name" });
         if (!(types === undefined || (Array.isArray(types) && types.length <= 8 && types.every(t => typeof t === "string" && mediaPattern.test(t))))) return send(response, 400, { error: "invalid_type" });
         if (visitor === true && (!Array.isArray(types) || types.length === 0 || !types.every(t => recognised.some(r => accepted([t as string], r))))) return send(response, 400, { error: "invalid_type" });
         if (!(maxSize === undefined || (typeof maxSize === "number" && Number.isSafeInteger(maxSize) && maxSize > 0)) || !(expiresIn === undefined || (typeof expiresIn === "number" && Number.isInteger(expiresIn) && expiresIn > 0 && expiresIn <= uploadLife)) || !(visitor === undefined || typeof visitor === "boolean")) return send(response, 400, { error: "invalid_body" });
@@ -619,7 +619,7 @@ export async function fakeChest(options: FakeChestOptions = {}): Promise<FakeChe
   const drop = (gone: (n: FakeNotification) => boolean): void => {
     for (let i = chest.notifications.length - 1; i >= 0; i--) if (gone(chest.notifications[i]!)) chest.notifications.splice(i, 1);
   };
-  // recipients reads 1 to 500 member identifiers, each once.
+  // recipients reads member identifiers, one at least, each once.
   function recipients(value: unknown): string[] | { error: string } {
     if (!Array.isArray(value) || value.length < 1) return { error: "invalid_body" };
     if (!value.every(v => typeof v === "string" && memberIdPattern.test(v))) return { error: "invalid_id" };

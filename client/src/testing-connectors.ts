@@ -1,5 +1,6 @@
+import { isUtf8 } from "node:buffer";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isAddress } from "./connectors.js";
+import { isAddress, mailText } from "./connectors.js";
 import type { PaymentCheckout } from "./events.js";
 import type { Member } from "./member.js";
 
@@ -44,12 +45,19 @@ export function checkoutData(session: FakeCheckout, paid: boolean): PaymentCheck
   return { session: session.id, reference: session.reference, mode: session.mode, paid, amount: session.items.reduce((sum, item) => sum + item.amount * item.quantity, 0), currency: session.currency, customer: session.customer || "cus_fake" + session.id.slice("cs_test_fake".length), subscription: session.mode === "subscription" ? "sub_fake" + session.id.slice("cs_test_fake".length) : "", email: session.email };
 }
 
-const maxSubject = 200, maxText = 32 << 10, maxAttachment = 2 << 20, mailBody = 4 << 20, perMinute = 30;
+const maxSubject = 200, maxAttachment = 2 << 20, mailBody = 4 << 20, perMinute = 30;
 const attachmentName = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}\.(ics|pdf)$/u;
 const line = (value: unknown, max: number): value is string => typeof value === "string" && [...value].length >= 1 && [...value].length <= max && !/[\p{Cc}\p{Cf}]/u.test(value) && value.trim() !== "";
 // A path of the tool, as the Chest takes one for a return page.
 const isPath = (path: unknown): path is string => typeof path === "string" && path.length <= 512 && /^\/[\x21-\x5b\x5d-\x7e]*$/u.test(path) && !path.includes("//") && !path.split(/[?#]/u)[0]!.split("/").some(s => /^(\.|%2e){1,2}$/iu.test(s));
-const links = (text: string): string[] => text.match(/https?:\/\/[^\s<>"']+/giu) ?? [];
+// linksTo says a text holds no link, or one, to the tool's public part at
+// origin: a link is http:// or https://, whatever its case, up to the next
+// space (chest/connectors, linksTo).
+function linksTo(text: string, origin: string | null): boolean {
+  const found = (text.match(/https?:\/\//giu) ?? []).length;
+  const link = /https?:\/\/[^\n \t]*/iu.exec(text)?.[0] ?? "";
+  return found === 0 || (found === 1 && origin !== null && link.startsWith(origin) && /^(?:[/?#]|$)/u.test(link.slice(origin.length)));
+}
 
 export function fakeConnectors(options: FakeConnectorsOptions, deps: FakeConnectorsDeps): { connectors: FakeConnectors; api: (request: IncomingMessage, response: ServerResponse, url: URL) => Promise<void> } {
   const { send } = deps;
@@ -78,21 +86,20 @@ export function fakeConnectors(options: FakeConnectorsOptions, deps: FakeConnect
       m = null;
     }
     if (!m || !Object.keys(m).every(k => ["to", "subject", "text", "attachment"].includes(k))) return send(response, 400, { error: "invalid_body" });
-    const { to, subject, text, attachment } = m;
+    const { to, subject, attachment } = m, text = mailText(m["text"]);
     if (!isAddress(to)) return send(response, 400, { error: "invalid_to" });
     if (!line(subject, maxSubject) || subject !== subject.trim()) return send(response, 400, { error: "invalid_subject" });
-    if (typeof text !== "string" || text.trim() === "" || Buffer.byteLength(text) > maxText || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text)) return send(response, 400, { error: "invalid_text" });
+    if (text === null) return send(response, 400, { error: "invalid_text" });
     let attached: FakeMail["attachment"];
     if (attachment !== undefined) {
       const a = attachment !== null && typeof attachment === "object" && !Array.isArray(attachment) ? attachment as Record<string, unknown> : null;
       const content = typeof a?.["content"] === "string" && /^[A-Za-z0-9+/]+={0,2}$/u.test(a["content"]) ? Buffer.from(a["content"], "base64") : null;
       const head = a?.["type"] === "text/calendar" ? "BEGIN:VCALENDAR" : a?.["type"] === "application/pdf" ? "%PDF-" : null;
       const ending = a?.["type"] === "text/calendar" ? ".ics" : ".pdf";
-      if (!a || typeof a["name"] !== "string" || !attachmentName.test(a["name"]) || !a["name"].endsWith(ending) || head === null || !content || content.length > maxAttachment || !content.subarray(0, head.length).equals(Buffer.from(head))) return send(response, 400, { error: "invalid_attachment" });
+      if (!a || typeof a["name"] !== "string" || !attachmentName.test(a["name"]) || !a["name"].endsWith(ending) || head === null || !content || content.length > maxAttachment || !content.subarray(0, head.length).equals(Buffer.from(head)) || (ending === ".ics" && !isUtf8(content))) return send(response, 400, { error: "invalid_attachment" });
       attached = { name: a["name"], type: a["type"] as string, content: new Uint8Array(content) };
     }
-    const found = links(text), open = deps.origins().public;
-    if (found.length > 1 || (found.length === 1 && (open === null || !(found[0] === open || found[0]!.startsWith(open + "/") || found[0]!.startsWith(open + "?") || found[0]!.startsWith(open + "#")) || found[0]!.slice(open.length).includes("://")))) return send(response, 400, { error: "invalid_link" });
+    if (!linksTo(text, deps.origins().public)) return send(response, 400, { error: "invalid_link" });
     if (deps.members().some(member => member.email !== undefined && member.email.toLowerCase() === to.toLowerCase())) return send(response, 422, { error: "member_address" });
     if (!connectors.connected.mail) return send(response, 503, { error: "no_connector" });
     if (connectors.mails.length >= perDay) return send(response, 429, { error: "quota_reached", retry_after: 3600 }, { "Retry-After": "3600" });
@@ -101,7 +108,7 @@ export function fakeConnectors(options: FakeConnectorsOptions, deps: FakeConnect
     if (inMinute >= perMinute) return send(response, 429, { error: "rate_limited", retry_after: 60 }, { "Retry-After": "60" });
     inMinute++;
     const id = "fake-mail-" + (connectors.mails.length + 1);
-    connectors.mails.push({ id, to, subject, text: text.replace(/\r\n?/gu, "\n"), ...(attached ? { attachment: attached } : {}) });
+    connectors.mails.push({ id, to, subject, text, ...(attached ? { attachment: attached } : {}) });
     send(response, 200, { id });
   }
 
